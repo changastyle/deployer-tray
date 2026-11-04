@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Entorno virtual
+.venv/
+venv/
+env/
+
+# Datos de la app (estado local, token, descargas)
+database/*.db
+database/*.db-*
+listener.log
+CLONES/
+
+# IDEs / OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
