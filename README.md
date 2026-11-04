@@ -10,7 +10,7 @@ automaticamente sus artifacts (releases `.jar`, imagenes GHCR) cuando cambian.
 | `UTILS/service.py` | Daemon: sincroniza repos y descarga artifacts de los seguidos |
 | `deployer.py` | Tray icon (UI separada): marcar ⭐, buscar, ver descargas |
 | `UTILS/install_autostart.py` | Auto-arranque en login (Linux `.desktop` / Windows registry) |
-| `database/database.sql` | Schema SQLite; los datos viven en `database/listener.db` |
+| `DATABASE` | Schema SQLite; los datos viven en `DATABASE` |
 | `UTILS/ghrepo` | Modulos: `config`, `db`, `github_client`, `docker_ops` |
 | `UTILS/descargar-imagen-github.py` | Herramienta standalone: pull+run de una imagen GHCR |
 | `TEST-INTEGRACION` | Listado simple de repos por terminal |

@@ -16,9 +16,9 @@ _FROZEN = getattr(sys, "frozen", False)
 BASE_DIR = (Path(os.environ["GH_DATA_DIR"]) if os.environ.get("GH_DATA_DIR")
             else Path(sys.executable).resolve().parent if _FROZEN
             else Path(__file__).resolve().parents[2])
-DB_DIR = BASE_DIR / "database"
-DB_SCHEMA = (Path(sys._MEIPASS) / "database" / "database.sql" if _FROZEN
-             else DB_DIR / "database.sql")
+DB_DIR = BASE_DIR / "DATABASE"
+DB_SCHEMA = (Path(sys._MEIPASS) / "DATABASE" / "DATABASE.sql" if _FROZEN
+             else DB_DIR / "DATABASE.sql")
 DB_PATH = DB_DIR / "listener.db"
 DOWNLOADS_DIR = BASE_DIR / "CLONES"
 

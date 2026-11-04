@@ -1,0 +1,114 @@
+# ============================================================================
+#  release.yml
+#  Al pushear a main/master, toma OUT/ (builds locales: AppImage y/o exes)
+#  y publica un Release con version (del nombre del AppImage o VERSION.txt)
+#  + fecha. NO compila en cloud.
+#  Builds locales: CI-CD-LOCAL/GENERAR-APPIMAGE.sh      (Linux   -> .AppImage)
+#                  CI-CD-LOCAL/GENERAR-EXECUTABLE.bat  (Windows -> .exe x2)
+# ============================================================================
+
+name: Release
+
+# 1 - TRIGGER: al pushear a main o master
+on:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 2 - CHECKOUT DEL CODIGO (OUT/ no esta en .gitignore):
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 3 - VERIFICAR QUE EXISTA ALGUN ARTEFACTO EN OUT/:
+      - name: Verify OUT/ artifacts exist
+        run: |
+          if ! ls OUT/Deployer-*-*.AppImage OUT/Deployer.exe >/dev/null 2>&1; then
+            echo "ERROR: No se encontro ningun artefacto OUT/Deployer-*"
+            echo "Hace el build local con CI-CD-LOCAL/GENERAR-APPIMAGE.sh"
+            echo "(Linux) o CI-CD-LOCAL/GENERAR-EXECUTABLE.bat (Windows)"
+            echo "y commitea la carpeta OUT/ completa"
+            exit 1
+          fi
+          echo "OK: artefactos encontrados"
+          ls -lh OUT/ 2>/dev/null || true
+
+      # 4 - VERSION + FECHA DE HOY:
+      #     El AppImage lleva la version en el nombre:
+      #       Deployer-<VERSION>-<ARCH>.AppImage
+      #     Si solo hay build de Windows, se lee de OUT/VERSION.txt
+      #     (los .exe se llaman fijo Deployer.exe / Deployer-service.exe).
+      - name: Get version and date
+        id: meta
+        run: |
+          FILE=$(basename "$(ls OUT/Deployer-*-*.AppImage 2>/dev/null | head -1)")
+          if [ -n "$FILE" ]; then
+            VERSION=$(echo "$FILE" | sed -E 's/^Deployer-(.*)-[^-]+\.AppImage$/\1/')
+            echo "Archivo: $FILE -> version $VERSION"
+          elif [ -f OUT/VERSION.txt ]; then
+            VERSION=$(tr -d '[:space:]' < OUT/VERSION.txt)
+            echo "VERSION.txt -> version $VERSION"
+          else
+            echo "ERROR: no se pudo deducir la version (falta AppImage y VERSION.txt)"
+            exit 1
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "date=$(date +'%d-%m-%Y')" >> $GITHUB_OUTPUT
+
+      # 5 - CREAR EL RELEASE Y SUBIR EL/los ARTEFACTOS:
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.date }}-r${{ github.run_number }}
+          name: "Deployer v${{ steps.meta.outputs.version }} - ${{ steps.meta.outputs.date }}"
+          body: |
+            ## Deployer v${{ steps.meta.outputs.version }} - Build ${{ steps.meta.outputs.date }}
+
+            Servicio + tray icon para seguir repositorios de GitHub y
+            descargar automaticamente sus artifacts (releases, imagenes
+            GHCR, clones) cuando cambian. UI GTK con tabla de repos y
+            contenedores Docker, configuracion de token, auto-start de
+            Docker por repo y arranque automatico con el sistema.
+
+            ### Descarga
+            - **Deployer-*.AppImage** — paquete autocontenido para
+              Linux x86_64 (tray + daemon adentro del mismo binario)
+            - **Deployer.exe + Deployer-service.exe** — Windows x64:
+              el exe de la tray y el daemon de sync (descargar **ambos**
+              en la misma carpeta, sin instalacion)
+
+            ### Como usar — Linux
+            1. Descargar el `.AppImage`, darle permisos de ejecucion
+               (`chmod +x`) y ejecutarlo con doble clic
+            2. En distros sin FUSE 2 (Ubuntu 22.04+): ejecutar con
+               `--appimage-extract-and-run`
+            3. Los datos persisten en `~/.local/share/deployer`
+               (database + CLONES)
+
+            ### Como usar — Windows
+            1. Descargar `Deployer.exe` y `Deployer-service.exe` en la
+               misma carpeta
+            2. Ejecutar primero `Deployer-service.exe` (daemon de sync)
+               y despues `Deployer.exe` (tray icon)
+            3. Si SmartScreen lo bloquea: More info -> Run anyway
+               (los exe no estan firmados)
+            4. Los datos persisten junto al exe: `database\listener.db`
+               y `CLONES\`
+
+            ### Configuracion inicial
+            - Abrir Configuracion desde la tray y guardar: usuario de
+              GitHub, token (PAT con scope `repo`/`read:packages`),
+              intervalo de polling y carpeta de descarga (CLONES)
+          files: |
+            OUT/*.AppImage
+            OUT/*.exe
+          draft: false
+          prerelease: false

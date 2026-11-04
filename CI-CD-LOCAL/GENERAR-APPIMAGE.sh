@@ -99,7 +99,7 @@ echo "[4/6] Instalando dependencias y compilando con PyInstaller..."
 
 # -p ROOT: resuelve 'UTILS.service' / 'UTILS.ghrepo.*'  (imports de la tray)
 # -p ROOT/UTILS: resuelve 'ghrepo.*' plano (imports de service.py)
-# --add-data: database.sql va dentro del bundle; config.py lo lee de _MEIPASS.
+# --add-data: DATABASE.sql va dentro del bundle; config.py lo lee de _MEIPASS.
 # --hidden-import: pystray elige backend por importlib (PyInstaller no lo ve).
 echo "     - Deployer (tray)..."
 "$PY" -m PyInstaller --noconfirm --clean --onefile \
