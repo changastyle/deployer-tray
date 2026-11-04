@@ -1319,9 +1319,10 @@ class _XTray:
             _MAIN["nb"].set_current_page(0)
             _MAIN["win"].present()
 
-    def _on_button(self, _si, event):
-        if event.button == 3:
-            _gtk_menu(build_menu(), self).popup_at_pointer(event)
+    def _on_button(self, *_a):
+        # XApp emite (icon, x, y, button, time, panel_position)
+        if len(_a) > 3 and _a[3] == 3:
+            _gtk_menu(build_menu(), self).popup_at_pointer(None)
             return True
         return False
 

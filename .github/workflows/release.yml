@@ -1,17 +1,20 @@
 # ============================================================================
 #  release.yml
-#  Al pushear a main/master, toma OUT/ (builds locales: AppImage y/o exes)
-#  y publica un Release con version (del nombre del AppImage o VERSION.txt)
-#  + fecha. NO compila en cloud.
-#  Builds locales: CI-CD-LOCAL/GENERAR-APPIMAGE.sh      (Linux   -> .AppImage)
-#                  CI-CD-LOCAL/GENERAR-EXECUTABLE.bat  (Windows -> .exe x2)
+#  Compila EN LA NUBE los mismos builds que CI-CD-LOCAL hace local:
+#    - Push a main/master: build Linux + Windows -> Release con artifacts
+#    - Pull request a main/master: solo compila (check, sin release)
+#  Los binarios NUNCA se commitean (OUT/ esta en .gitignore): viajan como
+#  artifacts del workflow y de ahi al Release.
 # ============================================================================
 
-name: Release
+name: Build & Release
 
-# 1 - TRIGGER: al pushear a main o master
 on:
   push:
+    branches:
+      - main
+      - master
+  pull_request:
     branches:
       - main
       - master
@@ -20,50 +23,98 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  # ---------------------------------------------------------------------------
+  #  LINUX: corre el mismo GENERAR-APPIMAGE.sh que el build local
+  # ---------------------------------------------------------------------------
+  build-linux:
     runs-on: ubuntu-latest
-
     steps:
-      # 2 - CHECKOUT DEL CODIGO (OUT/ no esta en .gitignore):
       - name: Checkout
         uses: actions/checkout@v4
 
-      # 3 - VERIFICAR QUE EXISTA ALGUN ARTEFACTO EN OUT/:
-      - name: Verify OUT/ artifacts exist
+      # gi/GTK del sistema para PyInstaller (hook-gi.*) + libfuse2 para
+      # appimagetool:
+      - name: Install system deps
         run: |
-          if ! ls OUT/Deployer-*-*.AppImage OUT/Deployer.exe >/dev/null 2>&1; then
-            echo "ERROR: No se encontro ningun artefacto OUT/Deployer-*"
-            echo "Hace el build local con CI-CD-LOCAL/GENERAR-APPIMAGE.sh"
-            echo "(Linux) o CI-CD-LOCAL/GENERAR-EXECUTABLE.bat (Windows)"
-            echo "y commitea la carpeta OUT/ completa"
-            exit 1
-          fi
-          echo "OK: artefactos encontrados"
-          ls -lh OUT/ 2>/dev/null || true
+          sudo apt-get update
+          sudo apt-get install -y python3-gi python3-gi-cairo \
+            gir1.2-gtk-3.0 gir1.2-appindicator3-0.1 libfuse2
 
-      # 4 - VERSION + FECHA DE HOY:
-      #     El AppImage lleva la version en el nombre:
-      #       Deployer-<VERSION>-<ARCH>.AppImage
-      #     Si solo hay build de Windows, se lee de OUT/VERSION.txt
-      #     (los .exe se llaman fijo Deployer.exe / Deployer-service.exe).
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # setup-python no ve los paquetes del sistema -> enlazar gi:
+      - name: Link system gi into setup-python
+        run: |
+          SITEPKG="$(python -c 'import site; print(site.getsitepackages()[0])')"
+          echo "/usr/lib/python3/dist-packages" > "$SITEPKG/gi-system.pth"
+          python -c "import gi; print('gi OK')"
+
+      # El script cae a python3 del PATH (= setup-python) al no existir .venv:
+      - name: Build AppImage (GENERAR-APPIMAGE.sh)
+        run: bash CI-CD-LOCAL/GENERAR-APPIMAGE.sh
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage
+          path: OUT/*.AppImage
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  #  WINDOWS: corre el mismo GENERAR-EXECUTABLE.bat (los 'pause' se saltean
+  #  en CI). PyInstaller no cross-compila -> necesita runner Windows.
+  # ---------------------------------------------------------------------------
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build exes (GENERAR-EXECUTABLE.bat)
+        run: CI-CD-LOCAL\GENERAR-EXECUTABLE.bat
+        shell: cmd
+
+      - name: Upload exe artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: OUT/*.exe
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  #  RELEASE: solo en push (no en PRs). Version de VERSION + fecha + run.
+  # ---------------------------------------------------------------------------
+  release:
+    if: github.event_name == 'push'
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: rel
+          merge-multiple: true
+
       - name: Get version and date
         id: meta
         run: |
-          FILE=$(basename "$(ls OUT/Deployer-*-*.AppImage 2>/dev/null | head -1)")
-          if [ -n "$FILE" ]; then
-            VERSION=$(echo "$FILE" | sed -E 's/^Deployer-(.*)-[^-]+\.AppImage$/\1/')
-            echo "Archivo: $FILE -> version $VERSION"
-          elif [ -f OUT/VERSION.txt ]; then
-            VERSION=$(tr -d '[:space:]' < OUT/VERSION.txt)
-            echo "VERSION.txt -> version $VERSION"
-          else
-            echo "ERROR: no se pudo deducir la version (falta AppImage y VERSION.txt)"
-            exit 1
-          fi
+          VERSION=$(tr -d '[:space:]' < VERSION)
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "date=$(date +'%d-%m-%Y')" >> $GITHUB_OUTPUT
+          echo "Artefactos para el release:"
+          ls -lh rel/
 
-      # 5 - CREAR EL RELEASE Y SUBIR EL/los ARTEFACTOS:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
@@ -91,7 +142,7 @@ jobs:
             2. En distros sin FUSE 2 (Ubuntu 22.04+): ejecutar con
                `--appimage-extract-and-run`
             3. Los datos persisten en `~/.local/share/deployer`
-               (database + CLONES)
+               (DATABASE + CLONES)
 
             ### Como usar — Windows
             1. Descargar `Deployer.exe` y `Deployer-service.exe` en la
@@ -100,15 +151,13 @@ jobs:
                y despues `Deployer.exe` (tray icon)
             3. Si SmartScreen lo bloquea: More info -> Run anyway
                (los exe no estan firmados)
-            4. Los datos persisten junto al exe: `database\listener.db`
+            4. Los datos persisten junto al exe: `DATABASE\listener.db`
                y `CLONES\`
 
             ### Configuracion inicial
             - Abrir Configuracion desde la tray y guardar: usuario de
               GitHub, token (PAT con scope `repo`/`read:packages`),
               intervalo de polling y carpeta de descarga (CLONES)
-          files: |
-            OUT/*.AppImage
-            OUT/*.exe
+          files: rel/*
           draft: false
           prerelease: false

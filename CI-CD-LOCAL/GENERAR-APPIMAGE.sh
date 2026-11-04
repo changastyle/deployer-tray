@@ -106,7 +106,7 @@ echo "     - Deployer (tray)..."
     --name Deployer \
     --distpath "$DIST" --workpath "$WORK" --specpath "$SELF_DIR" \
     -p "$ROOT" -p "$ROOT/UTILS" \
-    --add-data "$ROOT/database/database.sql:database" \
+    --add-data "$ROOT/DATABASE/DATABASE.sql:DATABASE" \
     --hidden-import=pystray._xorg \
     "$ROOT/deployer.py"
 
@@ -115,7 +115,7 @@ echo "     - Deployer-service (daemon)..."
     --name Deployer-service \
     --distpath "$DIST" --workpath "$WORK" --specpath "$SELF_DIR" \
     -p "$ROOT/UTILS" \
-    --add-data "$ROOT/database/database.sql:database" \
+    --add-data "$ROOT/DATABASE/DATABASE.sql:DATABASE" \
     "$ROOT/UTILS/service.py"
 
 echo

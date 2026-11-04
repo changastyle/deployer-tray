@@ -12,10 +12,22 @@ venv/
 env/
 
 # Datos de la app (estado local, token, descargas)
-database/*.db
-database/*.db-*
+DATABASE/*.db
+DATABASE/*.db-*
 listener.log
 CLONES/
+
+# Artefactos de build (se compilan en la nube; nada de binarios en git)
+OUT/
+CI-CD-LOCAL/build/
+CI-CD-LOCAL/dist/
+CI-CD-LOCAL/tools/
+CI-CD-LOCAL/*.AppDir/
+CI-CD-LOCAL/*.spec
+
+# Secrets
+.env
+.env.*
 
 # IDEs / OS
 .idea/

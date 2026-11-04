@@ -36,13 +36,13 @@ echo [1/6] Verificando Python y pip...
 python --version >nul 2>&1
 if errorlevel 1 (
     echo ERROR: Python no encontrado en el PATH ^(se necesita Python 3.10+^).
-    pause
+    if not defined CI pause
     exit /b 1
 )
 python -m pip --version >nul 2>&1
 if errorlevel 1 (
     echo ERROR: pip no disponible para este Python.
-    pause
+    if not defined CI pause
     exit /b 1
 )
 for /f "tokens=2" %%i in ('python --version 2^>^&1') do set "PYVER=%%i"
@@ -101,7 +101,7 @@ goto :COMPILAR
 :NO_BORRAR
 echo      AVISO: algun .exe sigue bloqueado por otro proceso.
 echo      Cierralo manualmente y volve a correr el script.
-pause
+if not defined CI pause
 exit /b 1
 
 :COMPILAR
@@ -118,14 +118,14 @@ if errorlevel 1 goto :ERROR_PYI
 REM -p ROOT: resuelve 'UTILS.service' / 'UTILS.ghrepo.*'  (imports de la tray)
 REM -p ROOT\UTILS: resuelve 'ghrepo.*' plano (imports de service.py)
 REM --add-data: database.sql va dentro del bundle; config.py lo lee de _MEIPASS
-REM             y persiste listener.db junto al .exe en OUT\database\.
+REM             y persiste listener.db junto al .exe en OUT\DATABASE\.
 REM --hidden-import: pystray elige backend por importlib (PyInstaller no lo ve).
 echo      - Deployer.exe (tray)...
 python -m PyInstaller --noconfirm --clean --onefile --windowed ^
     --name Deployer ^
     --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" ^
     -p "%ROOT%" -p "%ROOT%\UTILS" ^
-    --add-data "%ROOT%\database\database.sql;database" ^
+    --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" ^
     --hidden-import=pystray._win32 ^
     "%ROOT%\deployer.py"
 if errorlevel 1 goto :ERROR_PYI
@@ -135,7 +135,7 @@ python -m PyInstaller --noconfirm --clean --onefile --console ^
     --name Deployer-service ^
     --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" ^
     -p "%ROOT%\UTILS" ^
-    --add-data "%ROOT%\database\database.sql;database" ^
+    --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" ^
     "%ROOT%\UTILS\service.py"
 if errorlevel 1 goto :ERROR_PYI
 
@@ -183,10 +183,10 @@ echo     OUT\Deployer-service.exe   (daemon: sync + descargas)
 echo     OUT\Deployer.exe           (tray icon)
 echo.
 echo   IMPORTANTE: los datos persisten junto al exe:
-echo     OUT\database\listener.db  y  OUT\CLONES\
+echo     OUT\DATABASE\listener.db  y  OUT\CLONES\
 echo   El schema SQL va empaquetado dentro de cada exe.
 echo.
-pause
+if not defined CI pause
 exit /b 0
 
 :ERROR_PYI
@@ -196,7 +196,7 @@ echo   ERROR: pip/PyInstaller fallo.
 echo   Revisa los mensajes de arriba.
 echo ============================================
 popd >nul 2>&1
-pause
+if not defined CI pause
 exit /b 1
 
 :ERROR_COPIA
@@ -205,5 +205,5 @@ echo ============================================
 echo   ERROR: no se pudieron copiar los artefactos a OUT\
 echo   Revisa que CI-CD-LOCAL\dist\ tenga los exe.
 echo ============================================
-pause
+if not defined CI pause
 exit /b 1
