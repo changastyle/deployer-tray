@@ -13,8 +13,6 @@ La tray clona/actualiza directamente en su propio hilo; el servicio
 (releases/imagenes nuevos de los repos seguidos).
 Corre como proceso propio:  python3 deployer.py
 """
-import math
-import re
 import subprocess
 import sys
 import threading
@@ -22,9 +20,11 @@ import time
 from pathlib import Path
 
 import pystray
-from PIL import Image, ImageDraw
+from PIL import Image
 from pystray import Menu, MenuItem as item
 
+from UTILS import core
+from UTILS.logo_utils.generar_logo import generar_logo_png
 from UTILS.ghrepo.db import DB
 
 # service.py importa 'ghrepo' como paquete plano; exponer UTILS/ en el path
@@ -37,19 +37,57 @@ _MAIN = {"win": None, "nb": None}   # ventana principal + notebook
 
 # ---------------- icono ----------------
 
-def make_image() -> Image.Image:
-    """Circulo oscuro con estrella amarilla, 64x64, dibujado sin fonts."""
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.ellipse((2, 2, 62, 62), fill="#24292f")
-    cx, cy, r_out, r_in = 32, 34, 19, 8
-    pts = []
-    for i in range(10):
-        ang = -math.pi / 2 + i * math.pi / 5
-        r = r_out if i % 2 == 0 else r_in
-        pts.append((cx + r * math.cos(ang), cy + r * math.sin(ang)))
-    d.polygon(pts, fill="#ffd33d")
-    return img
+COLOR_OK = "#ffffff"      # cohete blanco: todo en orden
+COLOR_FALLO = "#e74c3c"   # cohete rojo: la ultima descarga fallo
+COLOR_OFF = "#1a1a1a"     # cohete negro: el servicio esta detenido
+
+
+def make_image(color: str = COLOR_OK) -> Image.Image:
+    """Logo cohete rasterizado a 64x64 para la tray."""
+    return generar_logo_png(color, 64)
+
+
+def _hubo_fallo() -> bool:
+    """True si la ultima descarga registrada termino en error."""
+    try:
+        with DB() as db:
+            ult = db.last_downloads(1)
+        return bool(ult) and ult[0]["status"] == "error"
+    except Exception:
+        return False
+
+
+def _color_actual() -> str:
+    return COLOR_FALLO if _hubo_fallo() else COLOR_OK
+
+
+_svc_state = {"running": None}
+_LAST_ICON_COLOR = {"c": None}
+
+
+def _icon_color() -> str:
+    """Negro si el servicio esta detenido; si no, blanco/rojo."""
+    return COLOR_OFF if not core.service_running() else _color_actual()
+
+
+def actualizar_icono() -> None:
+    """Pone el icono blanco/rojo/negro segun estado; si el servicio
+    cambio de estado reconstruye el menu (Iniciar/Detener)."""
+    if _icon is None:
+        return
+    running = core.service_running()
+    prev = _svc_state["running"]
+    _svc_state["running"] = running
+    if prev is not None and prev != running:
+        refresh_menu()
+    color = COLOR_OFF if not running else _color_actual()
+    if hasattr(_icon, "set_estado"):
+        _icon.set_estado(color)
+    else:
+        try:
+            _icon.icon = make_image(color)
+        except Exception:
+            pass
 
 
 def refresh_menu() -> None:
@@ -62,94 +100,68 @@ def refresh_menu() -> None:
 
 def toggle_follow(full_name: str):
     def _action(icon, _item):
-        with DB() as db:
-            rows = [r for r in db.list_repos() if r["full_name"] == full_name]
-            if rows:
-                db.set_followed(full_name, not rows[0]["followed"])
+        core.toggle_follow(full_name)
         refresh_menu()
     return _action
 
 
 def on_sync_now(icon, _item):
-    with DB() as db:
-        db.set_meta("refresh_requested", "1")
+    core.request_sync()
 
 
-def on_stop_service(icon, _item):
-    with DB() as db:
-        db.set_meta("stop_service", "1")
+def _svc_label(_item) -> str:
+    """Texto dinamico del item: pystray lo llama como text(item)."""
+    return "Detener servicio" if core.service_running() \
+        else "Iniciar servicio"
+
+
+def on_toggle_service(icon, _item):
+    if core.service_running():
+        core.stop_service()
+    else:
+        core.start_service()
+    actualizar_icono()
+    refresh_menu()
 
 
 def on_quit(icon, _item):
     icon.stop()
 
 
-def _mask(token: str) -> str:
-    if not token:
-        return "(vacio)"
-    return token[:7] + "..." + token[-4:] if len(token) > 15 else "***"
+def _launch_browser(url: str) -> None:
+    """Abre url en Chrome si existe; si no, navegador por defecto."""
+    import shutil as _sh
+    for exe in ("google-chrome", "google-chrome-stable",
+                "chromium", "chromium-browser"):
+        if _sh.which(exe):
+            subprocess.Popen([exe, url], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+            return
+    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+
+
+def on_open_web(icon, _item):
+    _launch_browser(core.web_url())
 
 
 # ---------------- ventana principal (tabs) ----------------
 
-KIND_LABEL = {"repo": "repo completo", "image": "imagen docker",
-              "release": "release"}
-
-
-def _fmt_ports(s: str) -> str:
-    """'0.0.0.0:4111->1111/tcp, :::4111->1111/tcp, 3306/tcp' ->
-    '4111 · 3306' (solo puerto exterior, dedup ipv4/ipv6)."""
-    out = []
-    for part in s.split(","):
-        part = part.strip()
-        m = re.search(r":(\d+)->\d+", part) if "->" in part \
-            else re.match(r"(\d+)/", part)
-        if m and m.group(1) not in out:
-            out.append(m.group(1))
-    return " · ".join(out)
-
-
-def _started_ago(status: str) -> str:
-    """'Up 12 hours' -> 'hace 12 h'; 'Exited ...' -> ''."""
-    if not status.lower().startswith("up"):
-        return ""
-    ago = status[3:].strip()
-    if "less than" in ago.lower():
-        return "hace <1 s"
-    ago = re.sub(r"about an hour", "1 hours", ago, flags=re.I)
-    ago = re.sub(r"about", "~", ago, flags=re.I)
-    ago = re.sub(r"seconds?", "s", ago)
-    ago = re.sub(r"minutes?", "min", ago)
-    ago = re.sub(r"hours?", "h", ago)
-    ago = re.sub(r"days?", "d", ago)
-    ago = re.sub(r"weeks?", "sem", ago)
-    ago = re.sub(r"months?", "mes", ago)
-    return f"hace {ago.strip()}"
-
-
-def _dir_mtime(p) -> str | None:
-    """'YYYY-MM-DD HH:MM:SS' del mtime de la carpeta, o None."""
-    try:
-        return time.strftime("%Y-%m-%d %H:%M:%S",
-                             time.localtime(p.stat().st_mtime))
-    except OSError:
-        return None
+RUN_MARKUP = {
+    "running": "",
+    "jar_proc": "<span foreground='#1a7f37' size='large'>●</span> JAR",
+    "proc": "<span foreground='#1a7f37' size='large'>●</span> proceso",
+    "stopped": "<span foreground='#888' size='large'>○</span> Docker (parado)",
+    "image": "<span foreground='#888' size='large'>○</span> imagen local",
+    "jar": "JAR",
+    "clone": "<span foreground='#888'>full clone</span>",
+    "none": "—",
+}
 
 
 def open_repo_folder(r) -> None:
-    """Abre la carpeta del repo en el gestor de archivos.
-    Si todavia no existe, abre la carpeta comun de descargas."""
-    try:
-        from pathlib import Path
-        with DB() as db:
-            dest = db.repo_dir(r)
-            if not dest.exists():
-                dest = Path(db.get_settings()["download_dir"])
-        subprocess.Popen(["xdg-open", str(dest)],
-                         stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
-    except Exception:
-        pass
+    """Abre la carpeta del repo en el gestor de archivos."""
+    core.open_folder(r["full_name"])
 
 
 def open_main(page: int):
@@ -212,6 +224,21 @@ def _build_main(page: int) -> None:
             font-weight: bold;
         }
         .settings-save:hover { background-color: #1a54c9; }
+        .subrow {
+            background-color: #f4f6fb;
+            border-left: 3px solid #dfe4f0;
+            padding-left: 6px;
+        }
+        .subrow-last {
+            border-bottom-left-radius: 8px;
+            border-bottom: 1px solid #dfe4f0;
+            padding-bottom: 3px;
+        }
+        .subrow-first {
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+            border-bottom: none;
+        }
     """)
     Gtk.StyleContext.add_provider_for_screen(
         Gdk.Screen.get_default(), css,
@@ -284,11 +311,11 @@ def _repos_page(win, alive):
     sc = Gtk.ScrolledWindow()
     tbl = Gtk.Grid(column_spacing=10, margin_start=10, margin_end=10)
     for col, (title, width, xal) in enumerate([
-            ("Repositorio", 250, 0.0),
-            ("Tag", 60, 0.0), ("Imagen", 140, 0.0),
-            ("Contenedor", 150, 0.0), ("Puerto", 60, 0.5),
+            ("Repositorio", 250, 0.5),
+            ("Tags", 60, 0.5), ("Imagenes", 140, 0.5),
+            ("Contenedores", 150, 0.5), ("Puertos", 60, 0.5),
             ("Peso", 70, 0.5), ("Imagen creada", 110, 0.5),
-            ("Iniciado", 80, 0.5),
+            ("Ultimo Pull", 90, 0.5), ("Iniciado", 80, 0.5),
             ("Control", 90, 0.5)]):
         lab = Gtk.Label(xalign=xal)
         lab.set_markup(f"<b>{title}</b>")
@@ -296,197 +323,30 @@ def _repos_page(win, alive):
             lab.set_size_request(width, -1)
         tbl.attach(lab, col * 2, 0, 1, 1)
     tbl.attach(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL),
-               0, 1, 17, 1)
+               0, 1, 19, 1)
     sc.add(tbl)
     outer.pack_start(sc, True, True, 0)
     state = {"q": "", "names": [], "local_only": True}
     rows = {}
     body_widgets = []
-    docker_cache = {"t": 0.0, "containers": [], "images": set(),
-                    "imginfo": {}, "restart": {}}
-    pending = {}
-
-    def _pend(key, txt):
-        """Marca una accion en curso y fuerza refresco del cache."""
-        pending[key] = txt
-        docker_cache["t"] = 0
-
-    def _unpend(key):
-        pending.pop(key, None)
-        docker_cache["t"] = 0
-
-    def docker_state():
-        """Contenedores (imagen, nombre, activo) e imagenes (cache 10s)."""
-        if time.monotonic() - docker_cache["t"] < 10:
-            return
-        docker_cache["t"] = time.monotonic()
-        try:
-            out = subprocess.run(
-                ["docker", "ps", "-a", "--format",
-                 "{{.ID}}|{{.Image}}|{{.Names}}|{{.Status}}|{{.Ports}}"],
-                capture_output=True, text=True, timeout=5).stdout
-            docker_cache["containers"] = [
-                (p[0].strip(), p[1].strip(), p[2].strip(),
-                 p[3].strip(), p[4].strip())
-                for l in out.splitlines()
-                if len(p := l.split("|")) == 5]
-            docker_cache["restart"] = {}
-            try:
-                out2 = subprocess.run(
-                    ["docker", "inspect", "-f",
-                     "{{.Name}}|{{.HostConfig.RestartPolicy.Name}}"]
-                    + [c[2] for c in docker_cache["containers"]],
-                    capture_output=True, text=True, timeout=10).stdout
-                for l in out2.splitlines():
-                    n, _, pol = l.partition("|")
-                    docker_cache["restart"][n.lstrip("/")] = pol
-            except Exception:
-                pass
-            out = subprocess.run(
-                ["docker", "images", "--format",
-                 "{{.Repository}}:{{.Tag}}|{{.CreatedSince}}|{{.Size}}"],
-                capture_output=True, text=True, timeout=5).stdout
-            docker_cache["images"] = set()
-            docker_cache["imginfo"] = {}
-            for l in out.splitlines():
-                p = l.split("|")
-                if len(p) != 3:
-                    continue
-                rt, cs, sz = (x.strip() for x in p)
-                docker_cache["imginfo"][rt] = (cs, sz)
-                docker_cache["images"].add(
-                    rt.rsplit(":", 1)[0].lower())
-        except Exception:
-            docker_cache["containers"] = []
-            docker_cache["images"] = set()
-            docker_cache["imginfo"] = {}
-
-    active = set()
 
     def request_clone(full_name):
-        """Clona/actualiza el repo directamente desde la UI (sin el servicio)."""
-        if full_name in active:
-            return
-        active.add(full_name)
-
-        def work():
-            try:
-                from UTILS.service import sync_repo_clone
-                from UTILS.ghrepo.github_client import GitHubClient
-                with DB() as db:
-                    rws = [x for x in db.list_repos()
-                           if x["full_name"] == full_name]
-                    if not rws:
-                        return
-                    repo = rws[0]
-                    settings = db.get_settings()
-                    db.clear_cancel_requested(repo["id"])
-                client = GitHubClient(settings["token"])
-                with DB() as db:
-                    sync_repo_clone(client, db, repo, settings, force=True)
-            except Exception:
-                pass
-            finally:
-                active.discard(full_name)
-        threading.Thread(target=work, daemon=True).start()
+        core.request_clone(full_name)
         tick()
 
     def toggle_star(full_name):
-        with DB() as db:
-            rws = [r for r in db.list_repos() if r["full_name"] == full_name]
-            if rws:
-                db.set_followed(full_name, not rws[0]["followed"])
+        core.toggle_follow(full_name)
         refresh_menu()
 
     def cancel(full_name):
-        with DB() as db:
-            db.request_cancel(full_name, True)
+        core.cancel(full_name)
         tick()
 
     def play(full_name):
-        """Arranca el contenedor parado del repo, o su .jar con java."""
-        _pend(full_name, "iniciando…")
-
-        def work():
-            try:
-                with DB() as db:
-                    rws = [x for x in db.list_repos()
-                           if x["full_name"] == full_name]
-                    if not rws:
-                        return
-                    d = db.repo_dir(rws[0])
-                slug = rws[0]["name"].lower()
-                toks = [t for t in slug.split("-") if len(t) > 3]
-                try:
-                    out = subprocess.run(
-                        ["docker", "ps", "-a", "--format",
-                         "{{.Image}}|{{.Names}}|{{.Status}}"],
-                        capture_output=True, text=True, timeout=5).stdout
-                    for l in out.splitlines():
-                        img, _, rest = l.partition("|")
-                        cname, _, st = rest.partition("|")
-                        low = f"{img} {cname}".lower()
-                        if (slug in low or any(k in low for k in toks)) and \
-                                not st.strip().lower().startswith("up"):
-                            subprocess.run(["docker", "start", cname.strip()],
-                                           capture_output=True, timeout=60)
-                            return
-                except Exception:
-                    pass
-                for j in sorted(d.glob("*.jar")):
-                    subprocess.Popen(
-                        ["java", "-jar", str(j)], cwd=str(d),
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        start_new_session=True)
-                    return
-            except Exception:
-                pass
-            finally:
-                _unpend(full_name)
-        threading.Thread(target=work, daemon=True).start()
+        core.play(full_name)
 
     def stop(full_name):
-        """Para el contenedor del repo y mata sus procesos (jar/propios)."""
-        _pend(full_name, "deteniendo…")
-
-        def work():
-            try:
-                with DB() as db:
-                    rws = [x for x in db.list_repos()
-                           if x["full_name"] == full_name]
-                    if not rws:
-                        return
-                    d = db.repo_dir(rws[0])
-                slug = rws[0]["name"].lower()
-                toks = [t for t in slug.split("-") if len(t) > 3]
-                try:
-                    out = subprocess.run(
-                        ["docker", "ps", "--format", "{{.Image}}|{{.Names}}"],
-                        capture_output=True, text=True, timeout=5).stdout
-                    for l in out.splitlines():
-                        img, _, cname = l.partition("|")
-                        low = f"{img} {cname}".lower()
-                        if slug in low or any(k in low for k in toks):
-                            subprocess.run(["docker", "stop", cname.strip()],
-                                           capture_output=True, timeout=60)
-                except Exception:
-                    pass
-                try:
-                    out = subprocess.run(
-                        ["ps", "-eo", "pid=", "-o", "args="],
-                        capture_output=True, text=True, timeout=5).stdout
-                    for l in out.splitlines():
-                        pid, _, args = l.strip().partition(" ")
-                        if str(d) in args:
-                            subprocess.run(["kill", pid],
-                                           capture_output=True, timeout=5)
-                except Exception:
-                    pass
-            except Exception:
-                pass
-            finally:
-                _unpend(full_name)
-        threading.Thread(target=work, daemon=True).start()
+        core.stop(full_name)
 
     def open_port(_lbl, uri):
         """Abre http://localhost:PORT en Chrome (fallback: navegador por defecto)."""
@@ -500,30 +360,10 @@ def _repos_page(win, alive):
         return True
 
     def cont_start(cname):
-        _pend(cname, "iniciando…")
-
-        def work():
-            try:
-                subprocess.run(["docker", "start", cname],
-                               capture_output=True, timeout=60)
-            except Exception:
-                pass
-            finally:
-                _unpend(cname)
-        threading.Thread(target=work, daemon=True).start()
+        core.cont_start(cname)
 
     def cont_stop(cname):
-        _pend(cname, "deteniendo…")
-
-        def work():
-            try:
-                subprocess.run(["docker", "stop", cname],
-                               capture_output=True, timeout=60)
-            except Exception:
-                pass
-            finally:
-                _unpend(cname)
-        threading.Thread(target=work, daemon=True).start()
+        core.cont_stop(cname)
 
     def toggle_auto(chk):
         """Check 'auto-start': aplica docker update --restart a los
@@ -531,17 +371,7 @@ def _repos_page(win, alive):
         names = getattr(chk, "_names", None)
         if getattr(chk, "_lock", False) or not names:
             return
-        pol = "always" if chk.get_active() else "no"
-
-        def work():
-            try:
-                subprocess.run(["docker", "update", "--restart", pol]
-                               + names, capture_output=True, timeout=30)
-            except Exception:
-                pass
-            finally:
-                docker_cache["t"] = 0
-        threading.Thread(target=work, daemon=True).start()
+        core.set_restart(list(names), chk.get_active())
 
     def _copy_btn(lab, src=None, tip="click para copiar"):
         """Boton plano: muestra 'lab', copia el texto de 'src'."""
@@ -555,17 +385,6 @@ def _repos_page(win, alive):
                   .set_text(l.get_text(), -1))
         return b
 
-    def _common_prefix(names):
-        """Prefijo comun de nombres de contenedores (p.ej.
-        'compose-clinicapp-prod')."""
-        if not names:
-            return ""
-        p = names[0]
-        for n in names[1:]:
-            while not n.startswith(p):
-                p = p[:-1]
-        return p.rstrip("-_.")
-
     def cont_cells(c, prefix="", last=False, auto_names=None,
                    auto_on=False):
         """Celdas de una fila de contenedor para la MISMA tabla:
@@ -576,12 +395,15 @@ def _repos_page(win, alive):
         repo.set_size_request(250, -1)
         repo.set_ellipsize(Pango.EllipsizeMode.END)
         repo.set_markup(
-            ("<span foreground='#bbb'>└─ </span>" if last else
-             "<span foreground='#bbb'>├─ </span>")
-            + ("<span foreground='#1a7f37'>●</span> " if c["up"]
-               else "<span foreground='#888'>○</span> ")
+            ("<span foreground='#9db8f0'>└─ </span>" if last else
+             "<span foreground='#9db8f0'>├─ </span>")
+            + ("<span foreground='#1a7f37' size='large'>●</span> " if c["up"]
+               else "<span foreground='#888' size='large'>○</span> ")
             + GLib.markup_escape_text(sfx))
         repo.get_style_context().add_class("dim-label")
+        repo.get_style_context().add_class("subrow")
+        if last:
+            repo.get_style_context().add_class("subrow-last")
         name = Gtk.Label(label=c["name"], xalign=0.5)
         name.set_justify(Gtk.Justification.CENTER)
         name.set_ellipsize(Pango.EllipsizeMode.END)
@@ -598,24 +420,32 @@ def _repos_page(win, alive):
         port.set_justify(Gtk.Justification.CENTER)
         port.set_size_request(60, -1)
         port.set_ellipsize(Pango.EllipsizeMode.END)
-        if c["ports"]:
+        if c["ports_l"]:
+            pub = set(c.get("ports_pub") or [])
+            loc = set(c.get("ports_local") or [])
             port.set_markup("\n".join(
                 f"<a href='http://localhost:{p}'>{p}</a>"
-                for p in c["ports"].split(" · ")))
+                + (" \U0001f513" if p in pub else
+                   " \U0001f512" if p in loc else "")
+                for p in c["ports_l"]))
+            if pub or loc:
+                port.set_tooltip_text(
+                    "\U0001f513 expuesto publicamente (0.0.0.0)\n"
+                    "\U0001f512 solo localhost (127.0.0.1)")
         else:
             port.set_text("—")
         port.connect("activate-link", open_port)
         st = Gtk.Label(xalign=0.5)
         st.set_justify(Gtk.Justification.CENTER)
         st.set_size_request(80, -1)
-        if c["name"] in pending:
+        if c["pend"]:
             st.set_markup(
                 f"<span foreground='#b58900'>"
-                f"{pending[c['name']]}</span>")
+                f"{c['pend']}</span>")
         elif c["up"]:
             st.set_markup(
                 f"<span foreground='#1a7f37'>Running\n"
-                f"<span size='small'>{_started_ago(c['st'])}</span>"
+                f"<span size='small'>{c['ago']}</span>"
                 f"</span>")
         else:
             st.set_markup("<span foreground='#888'>parado</span>")
@@ -625,7 +455,7 @@ def _repos_page(win, alive):
         pl.get_child().set_markup(
             "<span foreground='#1a7f37'>▶</span>")
         pl.set_no_show_all(True)
-        pl.set_visible(not c["up"] and c["name"] not in pending)
+        pl.set_visible(not c["up"] and not c["pend"])
         pl.connect("clicked",
                    lambda *_b, n=c["name"]: cont_start(n))
         sp = Gtk.Button(label="⏹")
@@ -634,7 +464,7 @@ def _repos_page(win, alive):
         sp.get_child().set_markup(
             "<span foreground='#d32f2f'>⏹</span>")
         sp.set_no_show_all(True)
-        sp.set_visible(c["up"] and c["name"] not in pending)
+        sp.set_visible(c["up"] and not c["pend"])
         sp.connect("clicked",
                    lambda *_b, n=c["name"]: cont_stop(n))
         cb = Gtk.Box(spacing=2, halign=Gtk.Align.CENTER)
@@ -644,9 +474,7 @@ def _repos_page(win, alive):
         tag.set_justify(Gtk.Justification.CENTER)
         tag.set_size_request(60, -1)
         tag.set_ellipsize(Pango.EllipsizeMode.END)
-        tail = c["img"].rsplit("/", 1)[-1]
-        tag.set_text(tail.split(":", 1)[1] if ":" in tail
-                     else "latest")
+        tag.set_text(c["tag"])
         tag.get_style_context().add_class("dim-label")
         if last and auto_names:
             ac = Gtk.CheckButton()
@@ -663,18 +491,22 @@ def _repos_page(win, alive):
             repo_box.pack_start(ac, False, False, 0)
         else:
             repo_box = repo
-        cre, sz = docker_cache["imginfo"].get(c["img"], ("—", "—"))
-        cre_l = Gtk.Label(label=cre, xalign=0.5)
+        cre_l = Gtk.Label(label=c["created"], xalign=0.5)
         cre_l.set_justify(Gtk.Justification.CENTER)
         cre_l.set_size_request(90, -1)
         cre_l.set_ellipsize(Pango.EllipsizeMode.END)
         cre_l.get_style_context().add_class("dim-label")
-        sz_l = Gtk.Label(label=sz, xalign=0.5)
+        upd_l = Gtk.Label(label="—", xalign=0.5)
+        upd_l.set_justify(Gtk.Justification.CENTER)
+        upd_l.set_size_request(90, -1)
+        upd_l.get_style_context().add_class("dim-label")
+        sz_l = Gtk.Label(label=c["size"], xalign=0.5)
         sz_l.set_justify(Gtk.Justification.CENTER)
         sz_l.set_size_request(70, -1)
         sz_l.set_ellipsize(Pango.EllipsizeMode.END)
         sz_l.get_style_context().add_class("dim-label")
-        return [repo_box, tag, img, name_btn, port, sz_l, cre_l, st, cb]
+        return [repo_box, tag, img, name_btn, port, sz_l, cre_l,
+                upd_l, st, cb]
 
     def row_press(_w, event, r):
         if event.type == Gdk.EventType.DOUBLE_BUTTON_PRESS:
@@ -695,6 +527,7 @@ def _repos_page(win, alive):
         url = Gtk.Label(xalign=0)
         url.set_ellipsize(Pango.EllipsizeMode.END)
         url.get_style_context().add_class("dim-label")
+        url.connect("activate-link", open_port)
         btn_refresh = Gtk.Button(label="⟳")
         btn_refresh.set_relief(Gtk.ReliefStyle.NONE)
         btn_refresh.set_size_request(24, 18)
@@ -722,6 +555,7 @@ def _repos_page(win, alive):
         _al = Gtk.Label()
         _al.set_markup("<span foreground='#1d63ed'>auto-start</span>")
         auto.add(_al)
+        _al.show()  # no_show_all del padre impediria que se muestre
         auto.set_no_show_all(True)
         auto._lock = False
         auto._names = []
@@ -729,13 +563,14 @@ def _repos_page(win, alive):
         namebox.pack_start(auto, False, False, 0)
         cinfo = {}
         for key, wpx in (("ctag", 60), ("cimg", 140), ("ccre", 90),
+                         ("cupd", 90),
                          ("csize", 70), ("cport", 60), ("cstart", 80)):
             lab = Gtk.Label(xalign=0)
             lab.set_size_request(wpx, -1)
             lab.set_ellipsize(Pango.EllipsizeMode.END)
             lab.get_style_context().add_class("dim-label")
             cinfo[key] = lab
-        for k in ("ctag", "cport", "csize", "ccre", "cstart"):
+        for k in ("ctag", "cport", "csize", "ccre", "cupd", "cstart"):
             cinfo[k].set_xalign(0.5)
             cinfo[k].set_justify(Gtk.Justification.CENTER)
         for key in ("cname", "cid"):
@@ -775,9 +610,11 @@ def _repos_page(win, alive):
         exp.add(explabel)
         explabel.show()
         exp.set_no_show_all(True)
+        exp.get_style_context().add_class("subrow")
+        exp.get_style_context().add_class("subrow-first")
         ccells = []
         exptext = [""]
-        expstate = [False]
+        expstate = [True]  # hijos siempre desplegados al inicio
 
         def _exp_click(_w, _ev, cc=ccells, lbl=explabel,
                        et=exptext, st=expstate):
@@ -805,7 +642,7 @@ def _repos_page(win, alive):
             lambda *_b, fn=r["full_name"]: stop(fn))
         cells = [evb, cinfo["ctag"], cinfo["cimg"], name_btn,
                  cinfo["cport"], cinfo["csize"], cinfo["ccre"],
-                 cinfo["cstart"], ctrl]
+                 cinfo["cupd"], cinfo["cstart"], ctrl]
         w = {"star": star, "name": name, "sub": sub, "url": url,
              "run": run, "auto": auto, "bar": bar, "refresh": btn_refresh,
              "cancel": btn_cancel, "play": btn_play, "stop": btn_stop,
@@ -829,18 +666,20 @@ def _repos_page(win, alive):
             cells, exp, prow, w = make_row(r)
             w["base"] = base
             for j, cell in enumerate(cells):
+                if i:
+                    cell.set_margin_top(15)
                 tbl.attach(cell, j * 2, base, 1, 1)
                 body_widgets.append(cell)
             tbl.attach(exp, 0, base + 1, 2, 1)
             body_widgets.append(exp)
-            tbl.attach(prow, 2, base + 1, 15, 1)
+            tbl.attach(prow, 2, base + 1, 17, 1)
             body_widgets.append(prow)
             hs = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
-            tbl.attach(hs, 0, base + 2, 17, 1)
+            tbl.attach(hs, 0, base + 2, 19, 1)
             body_widgets.append(hs)
             rows[r["full_name"]] = w
             state["names"].append(r["full_name"])
-        for c in range(1, 9):
+        for c in range(1, 10):
             vs = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
             tbl.attach(vs, c * 2 - 1, 0, 1, 2 + len(repos) * 3)
             body_widgets.append(vs)
@@ -849,38 +688,11 @@ def _repos_page(win, alive):
     def tick():
         if not alive["v"]:
             return False
-        docker_state()
         try:
-            with DB() as db:
-                allr = db.list_repos()
-                prog = {p["repo_id"]: p for p in db.all_progress()}
-                dirs = {r["full_name"]: db.repo_dir(r) for r in allr}
-                lasts = db.last_downloads_map()
-            exists_map = {}
-            for r in allr:
-                dd = dirs[r["full_name"]]
-                try:
-                    exists_map[r["full_name"]] = \
-                        dd.exists() and any(dd.iterdir())
-                except OSError:
-                    exists_map[r["full_name"]] = False
-            repos = [r for r in allr
-                     if state["q"] in r["full_name"].lower()
-                     and (not state["local_only"]
-                          or exists_map[r["full_name"]])]
+            snap = core.build_snapshot(state["q"], state["local_only"])
+            repos = snap["repos"]
             if [r["full_name"] for r in repos] != state["names"]:
                 refresh_list(repos)
-            procs = []
-            try:
-                out = subprocess.run(
-                    ["ps", "-eo", "pid=", "-o", "args="],
-                    capture_output=True, text=True, timeout=5).stdout
-                procs = [l.strip().split(None, 1)
-                         for l in out.splitlines()
-                         if len(l.strip().split(None, 1)) == 2]
-            except Exception:
-                pass
-            nrun = 0
             for ridx, r in enumerate(repos):
                 w = rows.get(r["full_name"])
                 if not w:
@@ -889,93 +701,93 @@ def _repos_page(win, alive):
                     "<span foreground='#e6b800'>★</span>"
                     if r["followed"] else
                     "<span foreground='#999'>☆</span>")
-                d = dirs[r["full_name"]]
-                exists = exists_map[r["full_name"]]
-                try:
-                    jars = exists and list(d.glob("*.jar"))
-                except OSError:
-                    jars = []
-                slug = r["name"].lower()
-                toks = [t for t in slug.split("-") if len(t) > 3]
-                conts, run_hits, stopped_hits = [], [], []
-                for cid, img, cname, st, ports in docker_cache["containers"]:
-                    low = f"{img} {cname}".lower()
-                    if slug in low or any(k in low for k in toks):
-                        c = {"id": cid, "img": img, "name": cname,
-                             "st": st, "ports": _fmt_ports(ports),
-                             "up": st.lower().startswith("up")}
-                        conts.append(c)
-                        (run_hits if c["up"] else stopped_hits).append(c)
-                has_img = bool(run_hits or stopped_hits) or any(
-                    slug in i or any(k in i for k in toks)
-                    for i in docker_cache["images"])
-                dstr = str(d)
-                proc_hits = [pid for pid, args in procs if dstr in args]
-                running = bool(run_hits or proc_hits)
-                if running:
-                    nrun += 1
+                conts = r["conts"]
+                run_hits = [c for c in conts if c["up"]]
+                running = r["running"]
                 w["name"].set_markup(
-                    ("<span foreground='#1a7f37'>●</span> " if running
-                     else "<span foreground='#999'>●</span> ")
+                    ("<span foreground='#1a7f37' size='large'>●</span> "
+                     if running else
+                     "<span foreground='#999' size='large'>●</span> ")
                     + f"<b>{r['name']}</b>")
-                ld = lasts.get(r["id"]) or (exists and _dir_mtime(d)) or None
+                ld = r["last"]
+                u = r["html_url"] or r['full_name']
                 w["url"].set_markup(
                     f"<span size='small'>"
-                    f"{GLib.markup_escape_text(r['html_url'] or r['full_name'])}"
-                    f"</span>")
-                w["sub"].set_markup(
-                    f"<span size='small' foreground='#888'>"
-                    f"{ld[8:10]}/{ld[5:7]} {ld[11:16]}</span>"
-                    if ld else "")
-                w["sub"].set_tooltip_text(
+                    + (f"<a href='{GLib.markup_escape_text(u)}'>"
+                       f"{GLib.markup_escape_text(u)}</a>"
+                       if r["html_url"] else
+                       GLib.markup_escape_text(u))
+                    + "</span>")
+                w["sub"].set_markup("")
+                w["cupd"].set_markup(
+                    f"<span size='small'>"
+                    f"{ld[8:10]}/{ld[5:7]}/{ld[0:4]}"
+                    f"\n{ld[11:16]}</span>"
+                    if ld else "—")
+                w["cupd"].set_tooltip_text(
                     f"ultima actualizacion: {ld}" if ld else None)
                 tip = (f"{r['full_name']}\n"
-                       f"ult. actualizacion: {lasts.get(r['id']) or 'nunca'}")
+                       f"ult. actualizacion: {r['last_dl'] or 'nunca'}")
                 if run_hits:
                     tip += "\ndocker: " + ", ".join(
                         c["name"] for c in run_hits)
-                if proc_hits:
-                    tip += "\nprocesos: " + ", ".join(proc_hits)
+                if r["procs"]:
+                    tip += "\nprocesos: " + ", ".join(r["procs"])
                 w["name"].set_tooltip_text(tip)
                 if len(conts) == 1:
                     c = conts[0]
                     w["cname"].set_text(c["name"])
                     w["cid"].set_text(c["id"])
                     w["cimg"].set_text(c["img"].replace("ghcr.io/", ""))
-                    _tail = c["img"].rsplit("/", 1)[-1]
-                    w["ctag"].set_text(
-                        _tail.split(":", 1)[1] if ":" in _tail
-                        else "latest")
-                    _cre, _sz = docker_cache["imginfo"].get(
-                        c["img"], ("—", "—"))
-                    w["ccre"].set_text(_cre)
-                    w["csize"].set_text(_sz)
-                    if c["ports"]:
+                    w["ctag"].set_text(c["tag"])
+                    w["ccre"].set_text(c["created"])
+                    w["csize"].set_text(c["size"])
+                    if c["ports_l"]:
+                        pub = set(c.get("ports_pub") or [])
+                        loc = set(c.get("ports_local") or [])
                         w["cport"].set_markup("\n".join(
                             f"<a href='http://localhost:{p}'>{p}</a>"
-                            for p in c["ports"].split(" · ")))
+                            + (" \U0001f513" if p in pub else
+                               " \U0001f512" if p in loc else "")
+                            for p in c["ports_l"]))
+                        if pub or loc:
+                            w["cport"].set_tooltip_text(
+                                "\U0001f513 expuesto publicamente (0.0.0.0)\n"
+                                "\U0001f512 solo localhost (127.0.0.1)")
                     else:
                         w["cport"].set_text("—")
-                    if c["name"] in pending:
+                    if c["pend"]:
                         w["cstart"].set_markup(
                             f"<span foreground='#b58900'>"
-                            f"{pending[c['name']]}</span>")
+                            f"{c['pend']}</span>")
                     elif c["up"]:
                         w["cstart"].set_markup(
                             f"<span foreground='#1a7f37'>Running\n"
                             f"<span size='small'>"
-                            f"{_started_ago(c['st'])}</span></span>")
+                            f"{c['ago']}</span></span>")
                     else:
                         w["cstart"].set_markup(
                             "<span foreground='#888'>parado</span>")
                     w["exp"].set_visible(False)
                 elif conts:
-                    for k in ("cname", "cid", "cimg", "ctag", "ccre",
-                              "csize", "cport", "cstart"):
-                        w[k].set_text("—")
-                    w["exptext"][0] = (
-                        f"{_common_prefix([c['name'] for c in conts])}"
-                        f" · {len(conts)}")
+                    w["cid"].set_text("—")
+                    for k in ("cimg", "ctag", "cname"):
+                        w[k].set_text(str(len(conts)))
+                    w["cport"].set_text(
+                        str(r["n_ports"]) if r["n_ports"] else "—")
+                    w["ccre"].set_text(r["min_created"] or "—")
+                    w["csize"].set_text(r["sum_size"] or "—")
+                    scol, stxt = {
+                        "all": ("#1a7f37", "All Running"),
+                        "partial": ("#b58900", "Partial Running"),
+                        "none": ("#d73a49", "All Stopped"),
+                    }[r["run_state"]]
+                    w["cstart"].set_markup(
+                        f"<span foreground='{scol}'>{stxt}"
+                        + (f"\n<span size='small'>{r['min_ago']}</span>"
+                           if r["min_ago"] else "")
+                        + "</span>")
+                    w["exptext"][0] = f"<b>{len(conts)} Hijos</b>"
                     w["explabel"].set_markup(
                         f"{'▾' if w['expstate'][0] else '▸'}"
                         f"  {w['exptext'][0]}")
@@ -987,9 +799,7 @@ def _repos_page(win, alive):
                     w["exp"].set_visible(False)
                 auto = w["auto"]
                 auto._names = [c["name"] for c in conts]
-                allauto = bool(conts) and all(
-                    docker_cache["restart"].get(c["name"], "")
-                    in ("always", "unless-stopped") for c in conts)
+                allauto = r["allauto"]
                 auto.set_visible(len(conts) == 1)
                 auto._lock = True
                 auto.set_active(allauto)
@@ -997,18 +807,18 @@ def _repos_page(win, alive):
                 nsub = len(conts) if len(conts) > 1 else 0
                 newkey = "|".join(
                     f"{c['id']}:{c['img']}:{c['up']}:{c['ports']}"
-                    f"{'!' if c['name'] in pending else ''}"
+                    f"{'!' if c['pend'] else ''}"
                     for c in conts) + f"#{allauto}" if nsub else ""
                 if nsub != w["nsub"] or newkey != w["expkey"]:
                     for _ in range(w["nsub"]):
                         tbl.remove_row(w["base"] + 2)
                     w["ccells"].clear()
                     expd = w["expstate"][0]
-                    prefix = _common_prefix([c["name"] for c in conts])
+                    prefix = r["prefix"]
                     for j in range(nsub):
                         tbl.insert_row(w["base"] + 2 + j)
                         for col2, cell in zip(
-                                (0, 2, 4, 6, 8, 10, 12, 14, 16),
+                                (0, 2, 4, 6, 8, 10, 12, 14, 16, 18),
                                 cont_cells(
                                     conts[j], prefix,
                                     last=j == nsub - 1,
@@ -1027,52 +837,34 @@ def _repos_page(win, alive):
                         for fn2 in state["names"][ridx + 1:]:
                             if fn2 in rows:
                                 rows[fn2]["base"] += shift
-                if run_hits:
-                    w["run"].set_text("")
-                elif proc_hits:
-                    w["run"].set_markup(
-                        "<span foreground='#1a7f37'>● "
-                        f"{'JAR' if jars else 'proceso'}</span>")
-                elif stopped_hits:
-                    w["run"].set_markup(
-                        "<span foreground='#888'>○ Docker (parado)</span>")
-                elif has_img:
-                    w["run"].set_markup(
-                        "<span foreground='#888'>○ imagen local</span>")
-                elif jars:
-                    w["run"].set_text("JAR")
-                elif exists and (d / ".git").exists():
-                    w["run"].set_markup(
-                        "<span foreground='#888'>full clone</span>")
-                else:
-                    w["run"].set_text("—")
-                if r["full_name"] in pending:
+                w["run"].set_markup(
+                    RUN_MARKUP.get(r["run_kind"], "—")
+                    + (f"\n<span size='small' foreground='#d32f2f'>"
+                       f"{GLib.markup_escape_text(r['error'])}</span>"
+                       if r.get("error") else ""))
+                if r["pend"]:
                     w["play"].set_visible(False)
                     w["stop"].set_visible(False)
                     w["run"].set_markup(
                         f"<span foreground='#b58900'>"
-                        f"{pending[r['full_name']]}</span>")
+                        f"{r['pend']}</span>")
                 else:
-                    can_play = not run_hits and (
-                        bool(stopped_hits) or
-                        bool(jars and not proc_hits))
-                    w["play"].set_visible(can_play)
+                    w["play"].set_visible(r["can_play"])
                     w["play"].get_child().set_markup(
                         "<span foreground='#1a7f37' size='large'>▶</span>")
                     w["stop"].set_visible(running)
                     w["stop"].get_child().set_markup(
                         "<span foreground='#d32f2f' size='large'>⏹</span>")
-                p = prog.get(r["id"])
+                p = r["prog"]
                 if p:
                     w["prow"].set_visible(True)
                     w["bar"].set_visible(True)
                     w["bar"].set_fraction(min(100, p["pct"]) / 100)
                     w["bar"].set_text(
-                        p["detail"] or
-                        f"{KIND_LABEL.get(p['kind'], p['kind'])} {p['pct']}%")
+                        p["detail"] or f"{p['label']} {p['pct']}%")
                     w["refresh"].set_visible(False)
                     w["cancel"].set_visible(True)
-                elif r["full_name"] in active:
+                elif r["cloning"]:
                     w["prow"].set_visible(True)
                     w["bar"].set_visible(True)
                     w["bar"].pulse()
@@ -1084,10 +876,11 @@ def _repos_page(win, alive):
                     w["bar"].set_visible(False)
                     w["cancel"].set_visible(False)
                     w["refresh"].set_tooltip_text(
-                        "Actualizar" if exists else "Clonar")
+                        "Actualizar" if r["exists"] else "Clonar")
                     w["refresh"].set_sensitive(True)
                     w["refresh"].set_visible(True)
-            cnt.set_text(f"{len(repos)} repos · {nrun} en ejecucion")
+            cnt.set_text(
+                f"{len(repos)} repos · {snap['running']} en ejecucion")
         except Exception:
             import traceback
             traceback.print_exc()
@@ -1168,27 +961,39 @@ def _settings_page():
     g2.attach(cb_repo, 0, 2, 2, 1)
 
     c3 = _card("Sistema")
-    autostart = (Path.home() / ".config" / "autostart" /
-                 "deployer.desktop")
     cb_auto = Gtk.CheckButton(
         label="Arranque automatico (iniciar con Linux)")
-    cb_auto.set_active(autostart.exists())
+    cb_auto.set_active(core.autostart_enabled())
     c3.pack_start(cb_auto, False, False, 0)
+    cb_auto.connect(
+        "toggled", lambda chk: core.set_autostart(chk.get_active()))
 
-    def toggle_autostart(chk):
-        if chk.get_active():
-            autostart.parent.mkdir(parents=True, exist_ok=True)
-            autostart.write_text(
-                "[Desktop Entry]\n"
-                "Type=Application\n"
-                "Name=Deployer\n"
-                f"Exec={sys.executable} {Path(__file__).resolve()}\n"
-                "Terminal=false\n"
-                "X-GNOME-Autostart-enabled=true\n")
-        else:
-            autostart.unlink(missing_ok=True)
+    c4 = _card("Web")
+    g4 = Gtk.Grid(column_spacing=10, row_spacing=10)
+    c4.pack_start(g4, False, False, 0)
+    g4.attach(Gtk.Label(label="Puerto", xalign=0), 0, 0, 1, 1)
+    e_webport = Gtk.Entry(width_chars=10)
+    e_webport.set_text(str(core.web_port()))
+    g4.attach(e_webport, 1, 0, 1, 1)
+    btn_web = Gtk.LinkButton(uri=core.web_url(), label=core.web_url())
+    g4.attach(btn_web, 2, 0, 1, 1)
 
-    cb_auto.connect("toggled", toggle_autostart)
+    def _upd_web_link(*_):
+        btn_web.set_uri(core.web_url(e_webport.get_text().strip() or None))
+        btn_web.set_label(btn_web.get_uri())
+
+    def _open_web(btn):
+        """True siempre: la apertura la maneja _launch_browser."""
+        _launch_browser(btn.get_uri())
+        return True
+
+    e_webport.connect("changed", _upd_web_link)
+    btn_web.connect("activate-link", _open_web)
+    cb_ufw = Gtk.CheckButton(
+        label="Permitir en firewall (ufw allow)")
+    cb_ufw.set_active(core.web_ufw_enabled())
+    g4.attach(cb_ufw, 0, 1, 2, 1)
+    cb_ufw._lock = False
 
     hint = Gtk.Label(
         label="Un campo vacio usa el valor por defecto de config.py",
@@ -1213,20 +1018,30 @@ def _settings_page():
         fc.destroy()
 
     def save(*_):
-        poll_txt = e_poll.get_text().strip()
-        poll = int(poll_txt) if poll_txt.isdigit() else 0
-        if poll_txt and poll < 10:
-            status.set_markup(
-                '<span foreground="red">Polling minimo: 10s</span>')
+        err = core.save_settings(e_user.get_text().strip(),
+                                 e_tok.get_text().strip(),
+                                 e_poll.get_text().strip(),
+                                 e_dir.get_text().strip(),
+                                 cb_repo.get_active())
+        err = err or core.set_web_port(e_webport.get_text().strip())
+        if err:
+            status.set_markup(f'<span foreground="red">{err}</span>')
             return
-        with DB() as db:
-            db.save_settings(e_user.get_text().strip(),
-                             e_tok.get_text().strip(), poll or "",
-                             e_dir.get_text().strip(), cb_repo.get_active())
-            db.set_meta("refresh_requested", "1")
         status.set_text("Guardado ✓")
         refresh_menu()
 
+    def toggle_ufw(chk):
+        if chk._lock:
+            return
+        err = core.set_web_ufw(chk.get_active())
+        if err:
+            chk._lock = True
+            chk.set_active(not chk.get_active())
+            chk._lock = False
+            status.set_markup(
+                f'<span foreground="red">ufw: {err}</span>')
+
+    cb_ufw.connect("toggled", toggle_ufw)
     btn_dir.connect("clicked", pick_dir)
     btn_save.connect("clicked", save)
     return box
@@ -1238,7 +1053,6 @@ def build_menu() -> Menu:
     with DB() as db:
         last_sync = db.get_meta("last_sync_at", "nunca")
         downloads = db.last_downloads(5)
-        s = db.get_settings()
 
     dl_items = [
         item(f"{d['created_at']}  {d['kind']}  {d['ref'][:40]}  [{d['status']}]",
@@ -1249,23 +1063,15 @@ def build_menu() -> Menu:
     return Menu(
         item("Deployer", None, enabled=False),
         Menu.SEPARATOR,
-        item("Repositorios...", open_main(0), default=True),
+        item("Repos", open_main(0), default=True),
+        item("Web Administrator", on_open_web),
         Menu.SEPARATOR,
         item("Sincronizar ahora", on_sync_now),
-        item(f"Ultima sync: {last_sync}", None, enabled=False),
-        item("Ultimas descargas", Menu(*dl_items)),
-        item("Configuracion", Menu(
-            item(f"Usuario: {s['user'] or '(vacio)'}", None, enabled=False),
-            item(f"Token: {_mask(s['token'])}", None, enabled=False),
-            item(f"Polling: {s['poll_seconds']}s", None, enabled=False),
-            item(f"Carpeta: {s['download_dir']}", None, enabled=False),
-            item(f"Repo completo: {'si' if s['download_full_repo'] else 'no'}",
-                 None, enabled=False),
-            Menu.SEPARATOR,
-            item("Editar...", open_main(1)),
-        )),
+        # item(f"Ultima sync: {last_sync}", None, enabled=False),
+        # item("Ultimas descargas", Menu(*dl_items)),
+        item("Configuracion", open_main(1)),
         Menu.SEPARATOR,
-        item("Detener servicio", on_stop_service),
+        item(_svc_label, on_toggle_service),
         item("Salir", on_quit),
     )
 
@@ -1292,48 +1098,76 @@ def _gtk_menu(pmenu, icon):
 
 
 class _XTray:
-    """Tray via XApp.StatusIcon (Cinnamon): el click izquierdo dispara
-    'activate' y abre la ventana; el click derecho arma el menu como
-    Gtk.Menu a partir de build_menu()."""
+    """Tray via XApp.StatusIcon (Cinnamon): XApp ancla y muestra los menus
+    por nosotros (click izquierdo = menu primario, derecho = secundario).
+    El icono es el cohete: blanco en estado normal, rojo si la ultima
+    descarga fallo (ver set_estado)."""
 
     def __init__(self, name, tooltip):
         import gi
         gi.require_version("XApp", "1.0")
         gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk, XApp
-        self._Gtk = Gtk
+        from gi.repository import XApp
         self._si = XApp.StatusIcon()
         self._si.set_name(name)
         self._si.set_tooltip_text(tooltip)
-        png = "/tmp/deployer-tray.png"
-        make_image().save(png)
-        self._si.set_icon_name(png)
-        self._si.connect("activate", self._on_activate)
-        self._si.connect("button-release-event", self._on_button)
+        self._GLib = None
+        try:
+            from gi.repository import GLib
+            self._GLib = GLib
+        except Exception:
+            pass
+        self._pngs = {
+            COLOR_OK: "/tmp/deployer-tray.png",
+            COLOR_FALLO: "/tmp/deployer-tray-fallo.png",
+            COLOR_OFF: "/tmp/deployer-tray-off.png",
+        }
+        for color, png in self._pngs.items():
+            make_image(color).save(png)
+        self._color = None
+        self._menus = None
+        self.set_estado(_icon_color())
+        self._set_menus()
         self.menu = None
 
-    def _on_activate(self, *_):
-        if _MAIN["win"] is None:
-            _build_main(0)
-        else:
-            _MAIN["nb"].set_current_page(0)
-            _MAIN["win"].present()
+    def _set_menus(self):
+        """(Re)construye los menus Gtk y los registra en XApp.
+        Debe correr en el main thread (ver update_menu)."""
+        self._menus = (_gtk_menu(build_menu(), self),
+                       _gtk_menu(build_menu(), self))
+        self._si.set_primary_menu(self._menus[0])
+        self._si.set_secondary_menu(self._menus[1])
 
-    def _on_button(self, *_a):
-        # XApp emite (icon, x, y, button, time, panel_position)
-        if len(_a) > 3 and _a[3] == 3:
-            _gtk_menu(build_menu(), self).popup_at_pointer(None)
-            return True
-        return False
+    def set_estado(self, color: str) -> None:
+        """Cambia el icono (blanco/rojo/negro) si el estado cambio.
+        GTK no es thread-safe: el cambio se encola al main loop."""
+        if color == self._color:
+            return
+        self._color = color
+        if self._GLib is not None:
+            self._GLib.idle_add(self._si.set_icon_name,
+                                self._pngs[color])
+        else:
+            self._si.set_icon_name(self._pngs[color])
 
     def run(self):
-        self._Gtk.main()
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+        Gtk.main()
 
     def stop(self):
-        self._Gtk.main_quit()
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+        Gtk.main_quit()
 
     def update_menu(self):
-        pass  # el menu se reconstruye en cada click derecho
+        # refresh_menu() puede venir del hilo watcher: encolar en GTK.
+        if self._GLib is not None:
+            self._GLib.idle_add(self._set_menus)
+        else:
+            self._set_menus()
 
     def notify(self, *_a, **_k):
         pass  # XApp no expone notificaciones
@@ -1345,6 +1179,7 @@ def notify_watcher(icon) -> None:
     """Notifica en la tray cada descarga nueva que registre el servicio."""
     while True:
         try:
+            actualizar_icono()
             with DB() as db:
                 pending = db.unnotified()
                 for d in pending:
@@ -1361,12 +1196,37 @@ def notify_watcher(icon) -> None:
         time.sleep(10)
 
 
+def _otra_instancia() -> bool:
+    """True si ya hay otro python ejecutando deployer.py."""
+    try:
+        me = os.getpid()
+        for pid, args in core.list_procs():
+            if int(pid) != me and "python" in args and \
+                    args.rstrip().endswith("deployer.py"):
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def main() -> None:
     global _icon
+    if _otra_instancia():
+        # Dos iconos XApp se pisan el nombre en dbus; la segunda cae al
+        # backend appindicator que termina en SIGSEGV. Mejor salir.
+        print("deployer: ya hay una instancia corriendo; saliendo",
+              file=sys.stderr)
+        return
+    try:
+        import importlib
+        importlib.import_module(
+            "UTILS.web-manager-deployer").start_in_thread()
+    except Exception:
+        pass  # la web es opcional; el servicio tambien la levanta
     try:
         _icon = _XTray("deployer", "Deployer")
     except Exception:
-        _icon = pystray.Icon("deployer", make_image(),
+        _icon = pystray.Icon("deployer", make_image(_icon_color()),
                              "Deployer", build_menu())
     threading.Thread(target=notify_watcher, args=(_icon,), daemon=True).start()
     _icon.run()

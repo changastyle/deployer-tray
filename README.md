@@ -8,12 +8,16 @@ automaticamente sus artifacts (releases `.jar`, imagenes GHCR) cuando cambian.
 | Archivo | Rol |
 |---|---|
 | `UTILS/service.py` | Daemon: sincroniza repos y descarga artifacts de los seguidos |
-| `deployer.py` | Tray icon (UI separada): marcar ⭐, buscar, ver descargas |
+| `UTILS/core.py` | Capa comun: `build_snapshot()` + acciones (docker, clone, settings) |
+| `deployer.py` | Tray icon (UI GTK sobre `core`): marcar ⭐, buscar, ver descargas |
+| `UTILS/web-manager-deployer.py` | Web UI en `:4848` (misma logica que la tray, via `core`) |
+| `WEB/index.html` | SPA que sirve la web (tabla de repos + settings) |
 | `UTILS/install_autostart.py` | Auto-arranque en login (Linux `.desktop` / Windows registry) |
 | `DATABASE` | Schema SQLite; los datos viven en `DATABASE` |
 | `UTILS/ghrepo` | Modulos: `config`, `db`, `github_client`, `docker_ops` |
 | `UTILS/descargar-imagen-github.py` | Herramienta standalone: pull+run de una imagen GHCR |
 | `TEST-INTEGRACION` | Listado simple de repos por terminal |
+| `swap-resizer/` | App PyQt6 standalone: monitoriza y redimensiona `/swapfile` (ver `SWAP-RESIZER.md`) |
 
 ## Instalacion
 
@@ -35,10 +39,19 @@ Intervalo del daemon: `GH_POLL_SECONDS` (default 60).
 ## Uso
 
 ```bash
-python3 UTILS/service.py           # daemon (o: --once para un solo ciclo)
-python3 deployer.py                # icono de bandeja
-python3 UTILS/install_autostart.py # registra ambos al login (Linux/Windows)
+python3 UTILS/service.py               # daemon (o: --once para un solo ciclo)
+python3 deployer.py                    # icono de bandeja
+python3 UTILS/web-manager-deployer.py  # solo la web :4848 (opcional; la
+                                       # levantan service.py y deployer.py)
+python3 UTILS/install_autostart.py     # registra ambos al login (Linux/Windows)
 ```
+
+La interfaz web replica la UI de la tray en `http://localhost:4848`
+(misma tabla de repos, play/stop de contenedores, estrellas, sync y
+settings). La levantan `service.py` y `deployer.py` en un hilo; si uno ya
+bindeo el puerto, el otro reintenta en loop. Env: `DEPLOYER_WEB_HOST`
+(default `0.0.0.0`, usar `127.0.0.1` para solo local) y
+`DEPLOYER_WEB_PORT` (default `4848`).
 
 ## Como funciona
 

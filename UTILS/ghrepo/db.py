@@ -5,9 +5,21 @@ la tray escribe `repos.followed` y flags en `meta`; el servicio las lee
 en cada ciclo. WAL permite lecturas/escrituras concurrentes.
 """
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config
+
+
+def _utc_to_local(ts: str) -> str:
+    """'YYYY-MM-DD HH:MM:SS' guardado en UTC (datetime('now')) -> hora local.
+    Devuelve el mismo string si no se puede parsear."""
+    try:
+        dt = datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
+        dt = dt.replace(tzinfo=timezone.utc).astimezone()
+        return dt.strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return ts
 
 
 class DB:
@@ -109,11 +121,13 @@ class DB:
         self.conn.commit()
 
     def unnotified(self) -> list:
-        return self.conn.execute(
+        rows = self.conn.execute(
             """SELECT d.*, r.full_name FROM downloads d
                JOIN repos r ON r.id = d.repo_id
                WHERE d.notified=0 ORDER BY d.id"""
         ).fetchall()
+        return [dict(r, created_at=_utc_to_local(r["created_at"]))
+                for r in rows]
 
     def mark_notified(self, ids: list) -> None:
         self.conn.executemany("UPDATE downloads SET notified=1 WHERE id=?",
@@ -121,16 +135,20 @@ class DB:
         self.conn.commit()
 
     def last_downloads_map(self) -> dict:
-        """repo_id -> created_at de la ultima descarga 'ok' de ese repo."""
-        return {r["repo_id"]: r["created_at"] for r in self.conn.execute(
+        """repo_id -> created_at de la ultima descarga 'ok' de ese repo
+        (convertido a hora local; se guarda en UTC)."""
+        return {r["repo_id"]: _utc_to_local(r["created_at"])
+                for r in self.conn.execute(
             "SELECT repo_id, MAX(created_at) AS created_at FROM downloads "
             "WHERE status='ok' GROUP BY repo_id")}
 
     def last_downloads(self, limit: int = 10) -> list:
-        return self.conn.execute(
+        rows = self.conn.execute(
             """SELECT d.*, r.full_name FROM downloads d
                JOIN repos r ON r.id = d.repo_id
                ORDER BY d.id DESC LIMIT ?""", (limit,)).fetchall()
+        return [dict(r, created_at=_utc_to_local(r["created_at"]))
+                for r in rows]
 
     # ---------- meta (IPC tray <-> servicio) ----------
 

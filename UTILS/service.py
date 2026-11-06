@@ -201,6 +201,15 @@ def pull_package(client: GitHubClient, db: DB, repo, pkgs: list, env: dict) -> N
                         status="ok" if ok else "error", detail=detail)
         log.info("%s: pull %s -> %s (%s)", repo["name"], image,
                  "ok" if ok else "error", detail[:120])
+        if ok:
+            try:
+                relaunched = docker_ops.relaunch(image, env)
+                if relaunched:
+                    log.info("%s: relanzados %s", repo["name"],
+                             ", ".join(relaunched))
+            except Exception as e:  # noqa: BLE001
+                log.error("%s: fallo relanzando %s: %s",
+                          repo["name"], image, e)
         db.clear_progress(repo["id"])
     db.mark_pushed_seen(repo["id"], repo["pushed_at"])
 
@@ -257,8 +266,24 @@ def wait_tick(db: DB) -> bool:
     return True
 
 
+def _start_web() -> None:
+    """Interfaz web :4848 en un hilo daemon (comparte UTILS/core con la tray)."""
+    try:
+        import importlib
+        try:
+            webapp = importlib.import_module("web-manager-deployer")
+        except ImportError:
+            webapp = importlib.import_module("UTILS.web-manager-deployer")
+        webapp.start_in_thread()
+        log.info("web ui en http://%s:%d", webapp.HOST, webapp.PORT)
+    except Exception as e:  # noqa: BLE001 - la web no debe frenar al daemon
+        log.warning("web ui deshabilitada: %s", e)
+
+
 def main() -> None:
     once = "--once" in sys.argv
+    if not once:
+        _start_web()
     env = docker_ops.docker_env()
     with DB() as db:
         db.set_meta("stop_service", "0")

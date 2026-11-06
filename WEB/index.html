@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deployer</title>
+<style>
+:root{--blue:#1d63ed;--green:#1a7f37;--grey:#888;--grey2:#999;--amber:#b58900;
+      --red:#d32f2f;--border:#e2e2e6;--star:#e6b800}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 system-ui,"Segoe UI",Ubuntu,sans-serif;color:#24292f;background:#fff}
+header{background:var(--blue);color:#fff;display:flex;align-items:center;
+       gap:12px;padding:8px 14px;position:sticky;top:0;z-index:10}
+header .t{font-weight:700;white-space:nowrap}
+header .sp{flex:1;display:flex;justify-content:center}
+header input[type=search]{width:min(420px,52vw);padding:5px 10px;border:none;
+       border-radius:5px;font-size:14px;outline:none}
+header button{background:none;border:none;color:#fff;font-size:20px;cursor:pointer;
+       padding:2px 9px;border-radius:6px}
+header button:hover{background:rgba(255,255,255,.15)}
+.bar{display:flex;align-items:center;justify-content:flex-end;gap:14px;
+     padding:10px 16px 4px;color:#444}
+.bar button{border:1px solid var(--blue);color:var(--blue);background:#fff;
+     border-radius:6px;padding:4px 12px;cursor:pointer;font-size:13px}
+.bar button:hover{background:#eaf1fe}
+.chk{color:var(--blue);cursor:pointer;user-select:none;white-space:nowrap}
+.tbl{padding:0 14px}
+#rows{padding-top:10px}
+.thead,.row{display:grid;align-items:start;
+     grid-template-columns:250px 70px 150px 160px 70px 80px 110px 90px 90px 110px;gap:10px}
+.thead{font-weight:700;border-bottom:2px solid var(--border);
+     padding:8px 5px 8px 17px;   /* 13px = 12px padding + 1px borde de .repocard */
+     position:sticky;top:45px;background:#fff;z-index:5}
+.thead div:nth-child(n+5){text-align:center}
+.repocard{background:#fff;border:1px solid #e3e6ee;border-radius:10px;
+     overflow:hidden;padding-left:12px;padding-bottom:12px}
+.repocard ~ .repocard{margin-top:15px}   /* separacion entre repos */
+.row{padding:8px 4px}
+.row>div{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.subbar{cursor:pointer;color:#555;font-size:13px;padding:6px 8px;
+     user-select:none;background:#f7f9fc;
+     border:1px solid #dfe4f0;border-bottom:1px dashed #eaeaef;
+     border-top-left-radius:9px;border-top-right-radius:9px}
+.subbar.closed{border-bottom:1px solid #dfe4f0;
+     border-bottom-left-radius:9px;border-bottom-right-radius:9px}
+.row.sub{padding-top:4px;padding-bottom:4px;
+     border-left:1px solid #dfe4f0;border-right:1px solid #dfe4f0;
+     border-bottom:1px dashed #eaeaef;
+     background:#f7f9fc}
+.row.sub:last-child{border-bottom:1px solid #dfe4f0;
+     border-bottom-left-radius:9px;border-bottom-right-radius:9px}
+.center{text-align:center}
+.dim{color:var(--grey)}
+.small{font-size:12px}
+a{color:var(--blue);text-decoration:none}
+a:hover{text-decoration:underline}
+.repoline{display:flex;align-items:center;gap:4px}
+.repoline .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.repoline .date{margin-left:auto;white-space:nowrap}
+.dot-on,.dot-off{display:inline-block;width:11px;height:11px;border-radius:50%;
+      font-size:0;vertical-align:middle}
+.dot-on{background:var(--green)}
+.dot-off{background:transparent;border:2px solid #c3c7cd;width:9px;height:9px}
+.urld{color:var(--grey);font-size:12px;white-space:nowrap;overflow:hidden;
+      text-overflow:ellipsis;margin-top:1px}
+.runline{font-size:12px;margin-top:2px;min-height:15px}
+.tree{color:#bbb}
+.auto{color:var(--blue);font-size:12px;display:inline-flex;align-items:center;
+      gap:4px;margin-top:3px;cursor:pointer}
+.auto input{cursor:pointer}
+.ctrl{display:flex;justify-content:center;gap:2px;align-items:flex-start}
+.ctrl button{border:none;background:none;cursor:pointer;font-size:16px;padding:0 5px}
+.ctrl .play{color:var(--green)} .ctrl .stp{color:var(--red)}
+.ctrl .star{color:var(--star)} .ctrl .star.off{color:var(--grey2)}
+.iconbtn{border:none;background:none;cursor:pointer;color:#666;font-size:13px;padding:0 2px}
+.iconbtn:hover{color:var(--blue)}
+.iconbtn svg,.lk-int svg{width:15px;height:15px;fill:none;stroke:currentColor;
+  stroke-width:2.2;stroke-linecap:round;vertical-align:-3px}
+.lk-int svg{fill:currentColor}
+.lk-open{color:var(--green)} .lk-closed{color:var(--red)} .lk-int{color:var(--blue)}
+.copyname{border:none;background:none;cursor:pointer;color:inherit;font:inherit;
+      padding:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.copyname:hover{color:var(--blue)}
+.st-ok{color:var(--green)} .st-pend{color:var(--amber)} .st-off{color:var(--grey)}
+.st-bad{color:#d73a49}
+.prow{display:flex;gap:8px;align-items:center;padding:4px 0 2px}
+.progress{flex:1;background:#e9eefb;border-radius:5px;height:16px;
+      position:relative;overflow:hidden}
+.progress>i{display:block;background:var(--blue);height:100%;transition:width .4s}
+.progress span{position:absolute;inset:0;text-align:center;font-size:11px;
+      line-height:16px;color:#fff;text-shadow:0 0 3px #123}
+.progress.indet>i{width:30%;animation:slide 1.1s linear infinite}
+@keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
+.cancel{border:none;background:none;cursor:pointer;color:var(--red);font-size:14px}
+.cards{max-width:720px;margin:18px auto;display:flex;flex-direction:column;
+      gap:16px;padding:0 14px 30px}
+.card{background:#fff;border:1px solid var(--border);border-radius:8px;padding:15px}
+.card h3{margin:0 0 12px;font-size:16px}
+.f{display:grid;grid-template-columns:200px 1fr;gap:10px;align-items:center;
+   margin-bottom:10px}
+.f input[type=text],.f input[type=password],.f input[type=number]{
+   padding:6px 9px;border:1px solid #cfd4dc;border-radius:6px;font-size:14px;width:100%}
+.frow{display:flex;gap:10px;align-items:center}
+.frow #s-wport{width:110px}
+.wurl{font-size:13px;color:var(--blue);text-decoration:none;white-space:nowrap}
+.wurl:hover{text-decoration:underline}
+.save{background:var(--blue);color:#fff;border:none;border-radius:6px;
+   padding:8px 18px;font-weight:700;cursor:pointer;width:fit-content}
+.save:hover{background:#1a54c9}
+#st-msg{font-size:13px}
+.dls{padding:0 14px 30px;margin-top:25px}
+.dls details{border:1px solid var(--border);border-radius:8px;padding:8px 12px}
+.dls summary{cursor:pointer;color:#555;font-size:13px}
+.dls table{border-collapse:collapse;margin-top:8px}
+.dls td{padding:2px 12px 2px 0;font-size:12px;color:#555;white-space:nowrap;
+   border-bottom:1px solid #f0f0f2}
+.dls th{padding:2px 12px 4px 0;font-size:11px;color:#999;text-align:left;
+   border-bottom:1px solid var(--border);white-space:nowrap}
+.dls .dl-ok td{color:var(--green)}
+.dls .dl-bad td{color:#d73a49}
+.empty{padding:30px;text-align:center;color:var(--grey)}
+</style>
+</head>
+<body>
+<header>
+  <span class="t">Deployer</span>
+  <span class="sp"><input type="search" id="q" placeholder="Buscar repositorio…"></span>
+  <button id="gear" title="Configuracion">⚙</button>
+</header>
+
+<div id="view-repos">
+  <div class="bar">
+    <span id="cnt" class="dim"></span>
+    <label class="chk"><input type="checkbox" id="local" checked> solo locales</label>
+    <button id="sync">⟳ Sync ahora</button>
+  </div>
+  <div class="tbl">
+    <div class="thead">
+      <div class="center">Repositorio</div><div class="center">Tags</div>
+      <div class="center">Imagenes</div>
+      <div class="center">Contenedores</div><div class="center">Puertos</div>
+      <div class="center">Peso</div><div class="center">Imagen creada</div>
+      <div class="center">Ultimo Pull</div>
+      <div class="center">Iniciado</div><div class="center">Control</div>
+    </div>
+    <div id="rows"></div>
+  </div>
+  <div class="dls">
+    <details><summary>Ultimas descargas · ultima sync: <span id="lastsync">—</span></summary>
+      <table id="dlt"></table>
+    </details>
+  </div>
+</div>
+
+<div id="view-settings" hidden>
+  <div class="cards">
+    <div class="card"><h3>GitHub</h3>
+      <div class="f"><label>Usuario</label><input id="s-user" type="text"></div>
+      <div class="f"><label>Token (PAT)</label><input id="s-tok" type="password"></div>
+    </div>
+    <div class="card"><h3>General</h3>
+      <div class="f"><label>Polling (seg, min 10)</label>
+        <input id="s-poll" type="number" min="10"></div>
+      <div class="f"><label>Carpeta de descarga</label>
+        <input id="s-dir" type="text"></div>
+      <label class="chk"><input id="s-full" type="checkbox">
+        Descargar repo completo (git clone / zip)</label>
+    </div>
+    <div class="card"><h3>Sistema</h3>
+      <label class="chk"><input id="s-auto" type="checkbox">
+        Arranque automatico (iniciar con Linux)</label>
+    </div>
+    <div class="card"><h3>Web</h3>
+      <div class="f"><label>Puerto (vacio = 4848)</label>
+        <div class="frow"><input id="s-wport" type="number" min="1024" max="65535">
+          <a id="s-wurl" class="wurl" href="#" target="_blank"
+             rel="noopener"></a></div></div>
+      <label class="chk"><input id="s-ufw" type="checkbox">
+        Permitir en firewall (ufw allow)</label>
+    </div>
+    <div class="dim small">Un campo vacio usa el valor por defecto de config.py</div>
+    <button class="save" id="s-save">Guardar</button>
+    <div id="st-msg"></div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const expanded = {};          // full_name -> bool (filas de contenedores)
+let q = '', inSettings = false;
+
+const RUN = {
+  running: '',
+  jar_proc: '<span class="dot-on">●</span> JAR',
+  proc:     '<span class="dot-on">●</span> proceso',
+  stopped:  '<span class="dim">○ Docker (parado)</span>',
+  image:    '<span class="dim">○ imagen local</span>',
+  jar:      'JAR',
+  clone:    '<span class="dim">full clone</span>',
+  none:     '—',
+};
+
+async function post(path, body) {
+  try {
+    const r = await fetch(path, {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(body || {})});
+    return await r.json();
+  } catch (e) { return {ok:false, error:String(e)}; }
+}
+
+function copy(txt) {
+  if (navigator.clipboard && window.isSecureContext !== false) {
+    navigator.clipboard.writeText(txt).catch(() => fallbackCopy(txt));
+  } else fallbackCopy(txt);
+}
+function fallbackCopy(txt) {
+  const ta = document.createElement('textarea');
+  ta.value = txt; document.body.appendChild(ta);
+  ta.select(); try { document.execCommand('copy'); } catch (e) {}
+  ta.remove();
+}
+
+function autoChk(names, on) {
+  return `<label class="auto"><input type="checkbox" data-act="auto"
+    data-names="${esc(names.join(','))}" ${on?'checked':''}> auto-start</label>`;
+}
+
+function stCell(c) {
+  if (c.pend) return `<span class="st-pend">${esc(c.pend)}</span>`;
+  if (c.up)   return `<span class="st-ok">Running<br><span class="small">${esc(c.ago)}</span></span>`;
+  return '<span class="st-off">parado</span>';
+}
+
+function sumSt(r) {   // estado agregado de los hijos en la fila padre
+  const [cls, txt] = r.run_state === 'all' ? ['st-ok', 'All Running']
+                   : r.run_state === 'partial' ? ['st-pend', 'Partial Running']
+                   : ['st-bad', 'All Stopped'];
+  return `<span class="${cls}">${txt}` +
+         (r.min_ago ? `<br><span class="small">${esc(r.min_ago)}</span>` : '') +
+         '</span>';
+}
+
+function lockSvg(open) {
+  const sh = open
+    ? '<path d="M7 11V7a5 5 0 0 1 9.9-1"/>'
+    : '<path d="M7 11V7a5 5 0 0 1 10 0v4"/>';
+  return '<svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/>'
+    + sh + '</svg>';
+}
+
+function shieldSvg() {
+  return '<svg viewBox="0 0 24 24">'
+    + '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/>'
+    + '</svg>';
+}
+
+function portLinks(c) {
+  if (!c.ports_l || !c.ports_l.length) return '<span class="dim">—</span>';
+  return c.ports_l.map(p => {
+    const den = c.ports_denied && c.ports_denied.includes(p);
+    const open = !den && ((c.ports_pub && c.ports_pub.includes(p))
+              || (c.ports_ufw && c.ports_ufw.includes(p)));
+    const loc = c.ports_local && c.ports_local.includes(p);
+    const closed = loc || den;
+    if (!open && !closed)
+      return `<span class="dim">${p}</span> <span class="lk-int" title="puerto interno dockerizado">${shieldSvg()}</span>`;
+    return `<a href="http://localhost:${p}" target="_blank">${p}</a>` +
+      (open ? ` <button class="iconbtn lk-open" data-act="deny" data-port="${p}"
+          title="abierto a internet — click: ufw deny ${p}/tcp">${lockSvg(1)}</button>`
+        : closed ? ` <button class="iconbtn lk-closed" data-act="allow" data-port="${p}"
+          title="solo local — click: ufw allow ${p}/tcp">${lockSvg(0)}</button>`
+        : '');
+  }).join('<br>');
+}
+
+function contCtrl(c) {
+  if (c.pend) return '';
+  return c.up
+    ? `<button class="stp" data-act="cont-stop" data-name="${esc(c.name)}" title="Parar">⏹</button>`
+    : `<button class="play" data-act="cont-start" data-name="${esc(c.name)}" title="Arrancar">▶</button>`;
+}
+
+function sfxName(c, prefix) {
+  const s = prefix ? c.name.slice(prefix.length).replace(/^[-_.]+/, '') : c.name;
+  return s || c.name;
+}
+
+function contRow(r, c, i) {
+  const last = i === r.conts.length - 1;
+  return `<div class="row sub">
+    <div class="dim"><span class="tree">${last ? '└─' : '├─'}</span>
+      <span class="${c.up ? 'dot-on' : 'dot-off'}">${c.up ? '●' : '○'}</span>
+      ${esc(sfxName(c, r.prefix))}
+      ${last ? '<br>' + autoChk(r.conts.map(x => x.name), r.allauto) : ''}</div>
+    <div class="center dim">${esc(c.tag)}</div>
+    <div class="dim">${esc(c.img.replace('ghcr.io/', ''))}</div>
+    <div class="center"><button class="copyname" data-copy="${esc(c.id)}"
+      title="click para copiar el ID">${esc(c.name)}</button></div>
+    <div class="center">${portLinks(c)}</div>
+    <div class="center dim">${esc(c.size)}</div>
+    <div class="center dim">${esc(c.created)}</div>
+    <div class="center dim">—</div>
+    <div class="center">${stCell(c)}</div>
+    <div class="ctrl">${contCtrl(c)}</div>
+  </div>`;
+}
+
+function dlStatus(st) {
+  if (st === 'ok')    return '<span class="st-ok">\u2713 ok</span>';
+  if (st === 'error') return '<span class="st-bad">\u2717 error</span>';
+  return `<span class="dim">[${esc(st)}]</span>`;
+}
+
+function progRow(r) {
+  const p = r.prog;
+  const txt = p ? (p.detail || `${p.label} ${p.pct}%`) : 'preparando…';
+  const pct = p ? Math.min(100, p.pct) : 0;
+  return `<div class="prow">
+    <div class="progress ${p ? '' : 'indet'}"><i style="width:${pct}%"></i>
+      <span>${esc(txt)}</span></div>
+    <button class="cancel" data-act="cancel" data-fn="${esc(r.full_name)}"
+      title="Cancelar">✕</button>
+  </div>`;
+}
+
+function repoCell(r) {
+  const dot = r.running ? '<span class="dot-on">●</span>'
+                        : '<span class="dot-off">●</span>';
+  let html = `<div class="repoline">${dot} <span class="nm">${esc(r.name)}</span>
+    <button class="iconbtn" data-act="clone" data-fn="${esc(r.full_name)}"
+      title="${r.exists ? 'Actualizar' : 'Clonar'}">⟳</button></div>
+    <div class="urld">${r.html_url
+      ? `<a href="${esc(r.html_url)}" target="_blank" rel="noopener">${esc(r.html_url)}</a>`
+      : esc(r.full_name)}</div>
+    <div class="runline">${r.pend
+      ? `<span class="st-pend">${esc(r.pend)}</span>`
+      : (RUN[r.run_kind] || '')}${r.error
+      ? `<br><span class="st-bad">✗ ${esc(r.error)}</span>` : ''}</div>`;
+  if (r.conts.length === 1) {
+    html += autoChk([r.conts[0].name], r.allauto);
+  }
+  if (r.prog || r.cloning) html += progRow(r);
+  return html;
+}
+
+function mainRow(r) {
+  const c = r.conts.length === 1 ? r.conts[0] : null;
+  const multi = r.conts.length > 1;
+  const dash = t => `<div class="center dim">${t}</div>`;
+  const ctrl =
+    (r.pend ? '' :
+      (r.can_play ? `<button class="play" data-act="play"
+          data-fn="${esc(r.full_name)}" title="Arrancar">▶</button>` : '') +
+      (r.running ? `<button class="stp" data-act="stop"
+          data-fn="${esc(r.full_name)}" title="Parar">⏹</button>` : '')) +
+    `<button class="star ${r.followed ? '' : 'off'}" data-act="follow"
+      data-fn="${esc(r.full_name)}" title="Seguir">${r.followed ? '★' : '☆'}</button>`;
+  const upd = r.last
+    ? `${r.last.slice(8,10)}/${r.last.slice(5,7)}/${r.last.slice(0,4)}` +
+      `<br>${r.last.slice(11,16)}`
+    : '—';
+  return `<div class="row" data-repo="${esc(r.full_name)}">
+    <div>${repoCell(r)}</div>
+    ${c ? `<div class="center dim">${esc(c.tag)}</div>
+           <div class="dim">${esc(c.img.replace('ghcr.io/', ''))}</div>
+           <div class="center"><button class="copyname" data-copy="${esc(c.id)}"
+             title="click para copiar el ID">${esc(c.name)}</button></div>
+           <div class="center">${portLinks(c)}</div>
+           <div class="center dim">${esc(c.size)}</div>
+           <div class="center dim">${esc(c.created)}</div>`
+        : multi ? `<div class="center dim">${r.conts.length}</div>`.repeat(2) +
+            `<div class="center dim">${r.conts.length}</div>` +
+            `<div class="center dim">${r.n_ports || '—'}</div>` +
+            `<div class="center dim">${esc(r.sum_size || '—')}</div>` +
+            `<div class="center dim">${esc(r.min_created || '—')}</div>`
+          : dash('').repeat(6)}
+    <div class="center dim">${upd}</div>
+    ${c ? `<div class="center">${stCell(c)}</div>`
+        : multi ? `<div class="center">${sumSt(r)}</div>` : dash('—')}
+    <div class="ctrl">${ctrl}</div>
+  </div>`;
+}
+
+async function load() {
+  if (inSettings) return;
+  try {
+    const r = await fetch(`/api/state?q=${encodeURIComponent(q)}&local=${$('#local').checked ? 1 : 0}`);
+    const s = await r.json();
+    render(s);
+  } catch (e) { /* servicio caido: reintenta el proximo tick */ }
+}
+
+function render(s) {
+  $('#cnt').textContent = `${s.total} repos · ${s.running} en ejecucion`;
+  $('#lastsync').textContent = s.last_sync || 'nunca';
+  let html = '';
+  for (const r of s.repos) {
+    html += `<div class="repocard">${mainRow(r)}`;
+    if (r.conts.length > 1) {
+      const ex = expanded[r.full_name] !== false;  // expandido x defecto
+      html += `<div class="subbar${ex ? '' : ' closed'}" data-act="expand"
+        data-fn="${esc(r.full_name)}">${ex ? '▾' : '▸'}
+        <b>${r.conts.length} Hijos</b></div>`;
+      if (ex)
+        for (let i = 0; i < r.conts.length; i++)
+          html += contRow(r, r.conts[i], i);
+    }
+    html += '</div>';
+  }
+  $('#rows').innerHTML = html || '<div class="empty">(sin repos)</div>';
+  $('#dlt').innerHTML =
+    '<tr><th>Fecha</th><th>Imagen</th><th>Repo</th><th>Tipo</th>' +
+    '<th>Estado</th></tr>' +
+    s.downloads.map(d => {
+      const [dt = '', tm = ''] = (d.created_at || '').split(' ');
+      const ref = d.ref || '';
+      const i = ref.lastIndexOf('/');
+      const cls = d.status === 'ok' ? 'dl-ok'
+                : d.status === 'error' ? 'dl-bad' : '';
+      return `<tr class="${cls}">
+       <td>${esc(dt)}${tm ? ` <b>${esc(tm)}</b>` : ''}</td>
+       <td>${i >= 0 ? esc(ref.slice(0, i + 1)) : ''}` +
+         `<b>${esc(ref.slice(i + 1))}</b></td>
+       <td>${esc(d.full_name)}</td>
+       <td>${esc(d.kind)}</td>
+       <td>${dlStatus(d.status)}</td></tr>`;
+    }).join('');
+}
+
+$('#rows').addEventListener('click', e => {
+  const cp = e.target.closest('[data-copy]');
+  if (cp) { copy(cp.dataset.copy); return; }
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const fn = el.dataset.fn;
+  switch (el.dataset.act) {
+    case 'follow':    post('/api/follow', {full_name: fn}).then(load); break;
+    case 'clone':     post('/api/clone',  {full_name: fn}).then(load); break;
+    case 'cancel':    post('/api/cancel', {full_name: fn}).then(load); break;
+    case 'play':      post('/api/play',   {full_name: fn}).then(load); break;
+    case 'allow': {
+      const pw = prompt(`sudo ufw allow ${el.dataset.port}/tcp\n` +
+        'Contraseña de sudo (vacío = intentar sin ella):');
+      if (pw === null) break;
+      post('/api/allow-port', {port: el.dataset.port, password: pw})
+        .then(r => {
+          alert(r && r.error ? '✗ ufw: ' + r.error
+            : r && r.ok ? `✓ ufw allow ${el.dataset.port}/tcp` +
+                (r.note ? `\n${r.note}` : '')
+            : '✗ sin respuesta del servidor');
+          load();
+        });
+      break;
+    }
+    case 'deny': {
+      const pw = prompt(`sudo ufw deny ${el.dataset.port}/tcp\n` +
+        'Contraseña de sudo (vacío = intentar sin ella):');
+      if (pw === null) break;
+      post('/api/allow-port', {port: el.dataset.port, action: 'deny',
+        password: pw})
+        .then(r => {
+          alert(r && r.error ? '✗ ufw: ' + r.error
+            : r && r.ok ? `✓ ufw deny ${el.dataset.port}/tcp` +
+                (r.note ? `\n${r.note}` : '')
+            : '✗ sin respuesta del servidor');
+          load();
+        });
+      break;
+    }
+    case 'stop':      post('/api/stop',   {full_name: fn}).then(load); break;
+    case 'expand':    expanded[fn] = !expanded[fn]; load(); break;
+    case 'cont-start':post('/api/container',
+                       {name: el.dataset.name, action: 'start'}).then(load); break;
+    case 'cont-stop': post('/api/container',
+                       {name: el.dataset.name, action: 'stop'}).then(load); break;
+  }
+});
+$('#rows').addEventListener('change', e => {
+  const el = e.target.closest('[data-act="auto"]');
+  if (el) post('/api/restart',
+    {names: el.dataset.names.split(','), on: el.checked}).then(load);
+});
+$('#rows').addEventListener('dblclick', e => {
+  const row = e.target.closest('[data-repo]');
+  if (row && !e.target.closest('button,a,input'))
+    post('/api/open', {full_name: row.dataset.repo});
+});
+
+let qTimer = null;
+$('#q').addEventListener('input', e => {
+  clearTimeout(qTimer);
+  qTimer = setTimeout(() => { q = e.target.value; load(); }, 250);
+});
+$('#local').addEventListener('change', load);
+$('#sync').addEventListener('click', () => post('/api/sync').then(load));
+
+$('#gear').addEventListener('click', async () => {
+  inSettings = !inSettings;
+  $('#view-repos').hidden = inSettings;
+  $('#view-settings').hidden = !inSettings;
+  $('#gear').textContent = inSettings ? '←' : '⚙';
+  if (inSettings) {
+    const s = await (await fetch('/api/settings')).json();
+    $('#s-user').value = s.user || '';
+    $('#s-tok').value = s.token || '';
+    $('#s-poll').value = s.poll_seconds || '';
+    $('#s-dir').value = s.download_dir || '';
+    $('#s-full').checked = !!s.download_full_repo;
+    $('#s-auto').checked = !!s.autostart;
+    $('#s-wport').value = s.web_port || 4848;
+    $('#s-ufw').checked = !!s.web_ufw;
+    updWurl();
+    $('#st-msg').textContent = '';
+  }
+});
+const wurlOf = () =>
+  `http://${location.hostname}:${$('#s-wport').value || 4848}`;
+const updWurl = () => {
+  const a = $('#s-wurl'); const u = wurlOf();
+  a.textContent = u; a.href = u;
+};
+$('#s-wport').addEventListener('input', updWurl);
+updWurl();
+
+$('#s-save').addEventListener('click', async () => {
+  const r = await post('/api/settings', {
+    user: $('#s-user').value, token: $('#s-tok').value,
+    poll: $('#s-poll').value, dir: $('#s-dir').value,
+    full_repo: $('#s-full').checked, autostart: $('#s-auto').checked,
+    web_port: $('#s-wport').value, web_ufw: $('#s-ufw').checked});
+  const m = $('#st-msg');
+  if (r.ok) {
+    m.textContent = 'Guardado ✓';
+    m.style.color = 'var(--green)';
+    const np = parseInt($('#s-wport').value) || 4848;
+    if (np !== location.port && np !== parseInt(location.port))
+      m.textContent += ` — puerto cambiado a ${np}`;
+  } else { m.textContent = r.error || 'error'; m.style.color = 'var(--red)'; }
+});
+
+load();
+setInterval(load, 1500);
+</script>
+</body>
+</html>
