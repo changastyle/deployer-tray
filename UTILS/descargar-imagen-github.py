@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-TOKEN = os.environ.get("GH_TOKEN", "***REMOVED***")
+TOKEN = os.environ.get("GH_TOKEN", "")
 DOCKER_CONFIG = Path.home() / ".ghcr-docker-config"
 DESKTOP_SOCK = Path.home() / ".docker" / "desktop" / "docker.sock"
 

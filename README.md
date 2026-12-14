@@ -33,7 +33,7 @@ pip install -r requirements.txt
 > (con menu). Sin `gi` cae al backend `xorg`, cuyo click NO abre menu.
 > El `.venv` del proyecto se creo con `--system-site-packages` por esto.
 
-El token se toma de `GH_TOKEN` (hay uno por defecto en `UTILS/ghrepo`).
+El token se toma de `GH_TOKEN` o del campo Token (PAT) en la UI.
 Intervalo del daemon: `GH_POLL_SECONDS` (default 60).
 
 ## Uso

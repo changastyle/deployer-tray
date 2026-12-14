@@ -3,7 +3,7 @@ from datetime import datetime
 
 import requests
 
-TOKEN = os.environ.get("GH_TOKEN", "***REMOVED***")
+TOKEN = os.environ.get("GH_TOKEN", "")
 API_URL = "https://api.github.com/user/repos"
 HEADERS = {
     "Authorization": f"Bearer {TOKEN}",

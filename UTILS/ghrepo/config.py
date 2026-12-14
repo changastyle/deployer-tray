@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 # Credenciales (sobreescribibles por entorno)
-TOKEN = os.environ.get("GH_TOKEN", "***REMOVED***")
+TOKEN = os.environ.get("GH_TOKEN", "")
 USER = os.environ.get("GH_USER", "changastyle")
 
 # Rutas (el proyecto vive en la raiz; el codigo en UTILS/).
