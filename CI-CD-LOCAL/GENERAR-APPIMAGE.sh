@@ -104,6 +104,10 @@ echo "[4/6] Instalando dependencias y compilando con PyInstaller..."
 # -p ROOT: resuelve 'UTILS.service' / 'UTILS.ghrepo.*'  (imports de la tray)
 # -p ROOT/UTILS: resuelve 'ghrepo.*' plano (imports de service.py)
 # --add-data: DATABASE.sql va dentro del bundle; config.py lo lee de _MEIPASS.
+#             web-manager-deployer.py (web :4848) tiene guiones en el nombre:
+#             no es un modulo estatico y PyInstaller no lo empaqueta -> va
+#             como data en _MEIPASS/UTILS/ y core.start_web() lo carga por
+#             file location; index.html lo lee de _MEIPASS/WEB/.
 # --hidden-import: pystray elige backend por importlib (PyInstaller no lo ve).
 echo "     - Deployer (tray)..."
 "$PY" -m PyInstaller --noconfirm --clean --onefile \
@@ -111,6 +115,8 @@ echo "     - Deployer (tray)..."
     --distpath "$DIST" --workpath "$WORK" --specpath "$SELF_DIR" \
     -p "$ROOT" -p "$ROOT/UTILS" \
     --add-data "$ROOT/DATABASE/DATABASE.sql:DATABASE" \
+    --add-data "$ROOT/UTILS/web-manager-deployer.py:UTILS" \
+    --add-data "$ROOT/WEB/index.html:WEB" \
     --hidden-import=pystray._xorg \
     "$ROOT/deployer.py"
 
@@ -120,6 +126,8 @@ echo "     - Deployer-service (daemon)..."
     --distpath "$DIST" --workpath "$WORK" --specpath "$SELF_DIR" \
     -p "$ROOT/UTILS" \
     --add-data "$ROOT/DATABASE/DATABASE.sql:DATABASE" \
+    --add-data "$ROOT/UTILS/web-manager-deployer.py:UTILS" \
+    --add-data "$ROOT/WEB/index.html:WEB" \
     "$ROOT/UTILS/service.py"
 
 echo
@@ -141,12 +149,33 @@ cp "$DIST/Deployer-service" "$APPDIR/usr/bin/"
     "import deployer; deployer.make_image().resize((256,256)).save('$APPDIR/deployer.png')" )
 
 # AppRun: el mount de la AppImage es read-only -> los datos van a
-# XDG_DATA_HOME; levanta el servicio en bg y despues la tray:
+# XDG_DATA_HOME; con display levanta el servicio en bg y la tray,
+# sin display (o --service) corre solo el daemon + web :4848:
 cat > "$APPDIR/AppRun" <<'APPRUN'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "$0")")"
 export GH_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/deployer"
 mkdir -p "$GH_DATA_DIR"
+# Si el shell no tiene display pero hay una sesion X corriendo en la
+# maquina (ej: SSH a un host con i3 en :0), adoptarla para la tray:
+if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    for s in /tmp/.X11-unix/X*; do
+        [ -S "$s" ] || continue
+        export DISPLAY=":${s#/tmp/.X11-unix/X}"
+        if [ -z "${XAUTHORITY:-}" ] && [ -f "$HOME/.Xauthority" ]; then
+            export XAUTHORITY="$HOME/.Xauthority"
+        fi
+        break
+    done
+fi
+# Headless (server sin X/Wayland) o --service: solo el daemon + web :4848,
+# la tray no puede correr sin display.
+SERVICE_ONLY=0
+[ "${1:-}" = "--service" ] && { SERVICE_ONLY=1; shift; }
+if [ "$SERVICE_ONLY" = "1" ] || \
+   { [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }; then
+    exec "$HERE/usr/bin/Deployer-service" "$@"
+fi
 pgrep -f Deployer-service >/dev/null 2>&1 || \
     "$HERE/usr/bin/Deployer-service" >/dev/null 2>&1 &
 exec "$HERE/usr/bin/Deployer" "$@"

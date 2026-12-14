@@ -122,13 +122,17 @@ REM -p ROOT: resuelve 'UTILS.service' / 'UTILS.ghrepo.*'  (imports de la tray)
 REM -p ROOT\UTILS: resuelve 'ghrepo.*' plano (imports de service.py)
 REM --add-data: database.sql va dentro del bundle; config.py lo lee de _MEIPASS
 REM             y persiste listener.db junto al .exe en OUT\DATABASE\.
+REM             web-manager-deployer.py (web :4848) tiene guiones: no es un
+REM             modulo estatico -> va como data en _MEIPASS\UTILS\ y
+REM             core.start_web() lo carga por file location; index.html
+REM             lo lee de _MEIPASS\WEB\.
 REM --hidden-import: pystray elige backend por importlib (PyInstaller no lo ve).
 echo      - Deployer.exe (tray)...
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name Deployer --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" -p "%ROOT%" -p "%ROOT%\UTILS" --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" --hidden-import=pystray._win32 "%ROOT%\deployer.py"
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name Deployer --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" -p "%ROOT%" -p "%ROOT%\UTILS" --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" --add-data "%ROOT%\UTILS\web-manager-deployer.py;UTILS" --add-data "%ROOT%\WEB\index.html;WEB" --hidden-import=pystray._win32 "%ROOT%\deployer.py"
 if errorlevel 1 goto :ERROR_PYI
 
 echo      - Deployer-service.exe (daemon)...
-python -m PyInstaller --noconfirm --clean --onefile --console --name Deployer-service --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" -p "%ROOT%\UTILS" --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" "%ROOT%\UTILS\service.py"
+python -m PyInstaller --noconfirm --clean --onefile --console --name Deployer-service --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" -p "%ROOT%\UTILS" --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" --add-data "%ROOT%\UTILS\web-manager-deployer.py;UTILS" --add-data "%ROOT%\WEB\index.html;WEB" "%ROOT%\UTILS\service.py"
 if errorlevel 1 goto :ERROR_PYI
 
 popd

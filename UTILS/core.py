@@ -996,3 +996,53 @@ def web_url(port=None) -> str:
         ip = "127.0.0.1"
     p = int(port) if str(port or "").isdigit() else web_port()
     return f"http://{ip}:{p}"
+
+
+def _load_webapp():
+    """Importa el modulo de la web (:4848).
+
+    web-manager-deployer.py tiene guiones en el nombre: no es importable
+    con `import` y PyInstaller nunca lo ve -> en frozen va como data en
+    _MEIPASS/UTILS/ y se carga por file location. Devuelve el modulo o
+    None si no se pudo."""
+    import importlib
+    import importlib.util
+    for name in ("web-manager-deployer", "UTILS.web-manager-deployer"):
+        try:
+            return importlib.import_module(name)
+        except ImportError:
+            continue
+    src = (Path(getattr(sys, "_MEIPASS", "") or "") / "UTILS"
+           / "web-manager-deployer.py")
+    if not src.is_file():
+        return None
+    # 'import core' dentro del modulo debe resolver a ESTE core aunque
+    # en el bundle exista como UTILS.core (tray) y no como core plano.
+    sys.modules.setdefault("core", sys.modules[__name__])
+    spec = importlib.util.spec_from_file_location("web_manager_deployer",
+                                                  src)
+    webapp = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(webapp)
+    except Exception:
+        return None
+    return webapp
+
+
+def start_web(log=None) -> bool:
+    """Levanta la UI web (:4848) en un hilo daemon. Devuelve False si no
+    arranco (la web es opcional: la tray y el daemon funcionan igual)."""
+    webapp = _load_webapp()
+    if webapp is None:
+        if log:
+            log.warning("web ui deshabilitada: modulo no disponible")
+        return False
+    try:
+        webapp.start_in_thread()
+    except Exception as e:  # noqa: BLE001 - la web no debe frenar nada
+        if log:
+            log.warning("web ui deshabilitada: %s", e)
+        return False
+    if log:
+        log.info("web ui en http://%s:%d", webapp.HOST, webapp.PORT)
+    return True

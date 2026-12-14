@@ -24,6 +24,7 @@ import os
 import sys
 import time
 
+import core  # noqa: F401 - core.start_web() levanta la UI web :4848
 from ghrepo import config, docker_ops
 from ghrepo.db import DB
 from ghrepo.github_client import GitHubClient
@@ -268,16 +269,7 @@ def wait_tick(db: DB) -> bool:
 
 def _start_web() -> None:
     """Interfaz web :4848 en un hilo daemon (comparte UTILS/core con la tray)."""
-    try:
-        import importlib
-        try:
-            webapp = importlib.import_module("web-manager-deployer")
-        except ImportError:
-            webapp = importlib.import_module("UTILS.web-manager-deployer")
-        webapp.start_in_thread()
-        log.info("web ui en http://%s:%d", webapp.HOST, webapp.PORT)
-    except Exception as e:  # noqa: BLE001 - la web no debe frenar al daemon
-        log.warning("web ui deshabilitada: %s", e)
+    core.start_web(log)
 
 
 def main() -> None:

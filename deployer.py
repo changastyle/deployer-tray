@@ -1217,12 +1217,7 @@ def main() -> None:
         print("deployer: ya hay una instancia corriendo; saliendo",
               file=sys.stderr)
         return
-    try:
-        import importlib
-        importlib.import_module(
-            "UTILS.web-manager-deployer").start_in_thread()
-    except Exception:
-        pass  # la web es opcional; el servicio tambien la levanta
+    core.start_web()  # la web es opcional; el servicio tambien la levanta
     try:
         _icon = _XTray("deployer", "Deployer")
     except Exception:

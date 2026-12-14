@@ -36,10 +36,14 @@ from urllib.parse import parse_qs, urlparse
 try:
     from . import core
     from .ghrepo.db import DB
-except ImportError:  # corrido plano: sys.path = UTILS/
+except ImportError:  # corrido plano (sys.path = UTILS/) o frozen por file
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import core
-    from ghrepo.db import DB
+    try:
+        import core
+        from ghrepo.db import DB
+    except ImportError:  # frozen tray: el bundle los tiene como UTILS.*
+        from UTILS import core
+        from UTILS.ghrepo.db import DB
 
 INDEX_HTML = Path(__file__).resolve().parents[1] / "WEB" / "index.html"
 
