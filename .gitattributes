@@ -1,0 +1,7 @@
+# Line endings por tipo de archivo:
+# - .bat/.cmd necesitan CRLF (el ^ de continuacion solo funciona con CRLF
+#   y actions/checkout usa autocrlf=false -> bajarian con LF y se rompen).
+# - .sh necesitan LF (bash falla con CRLF: "set: pipefail: invalid option").
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh  text eol=lf
