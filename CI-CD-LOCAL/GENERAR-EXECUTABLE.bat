@@ -21,7 +21,10 @@ set "ROOT=%~dp0.."
 set "OUT=%ROOT%\OUT"
 set "DIST=%~dp0dist"
 set "WORK=%~dp0build"
-set "SPEC=%~dp0"
+REM SPEC sin barra final: "%~dp0" termina en "\" y "--specpath "...\""
+REM haria que argv de Windows trate \" como comilla literal, comiendose
+REM el resto de los argumentos (PyInstaller quedaria sin scriptname).
+set "SPEC=%~dp0."
 
 echo.
 echo ============================================================
@@ -121,22 +124,11 @@ REM --add-data: database.sql va dentro del bundle; config.py lo lee de _MEIPASS
 REM             y persiste listener.db junto al .exe en OUT\DATABASE\.
 REM --hidden-import: pystray elige backend por importlib (PyInstaller no lo ve).
 echo      - Deployer.exe (tray)...
-python -m PyInstaller --noconfirm --clean --onefile --windowed ^
-    --name Deployer ^
-    --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" ^
-    -p "%ROOT%" -p "%ROOT%\UTILS" ^
-    --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" ^
-    --hidden-import=pystray._win32 ^
-    "%ROOT%\deployer.py"
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name Deployer --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" -p "%ROOT%" -p "%ROOT%\UTILS" --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" --hidden-import=pystray._win32 "%ROOT%\deployer.py"
 if errorlevel 1 goto :ERROR_PYI
 
 echo      - Deployer-service.exe (daemon)...
-python -m PyInstaller --noconfirm --clean --onefile --console ^
-    --name Deployer-service ^
-    --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" ^
-    -p "%ROOT%\UTILS" ^
-    --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" ^
-    "%ROOT%\UTILS\service.py"
+python -m PyInstaller --noconfirm --clean --onefile --console --name Deployer-service --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" -p "%ROOT%\UTILS" --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" "%ROOT%\UTILS\service.py"
 if errorlevel 1 goto :ERROR_PYI
 
 popd
