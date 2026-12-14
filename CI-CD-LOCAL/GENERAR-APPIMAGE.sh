@@ -41,13 +41,17 @@ echo
 # ---------------------------------------------------------------------------
 echo "[1/6] Verificando Python, pip y wget/curl..."
 
-# Preferir el .venv del proyecto si existe:
-if [ -x "$ROOT/.venv/bin/python" ]; then
-    PY="$ROOT/.venv/bin/python"
-else
-    PY="$(command -v python3 || true)"
+# Usar siempre el .venv del proyecto: en Debian/Ubuntu el Python de sistema
+# es "externally managed" (PEP 668) y pip install falla. Si no existe, se
+# crea aca (requiere python3-venv).
+if [ ! -x "$ROOT/.venv/bin/python" ]; then
+    SYS_PY="$(command -v python3 || true)"
+    [ -n "$SYS_PY" ] || die "Python 3 no encontrado en el PATH (se necesita 3.10+)."
+    echo "     - Creando entorno virtual en .venv/ ..."
+    "$SYS_PY" -m venv "$ROOT/.venv" \
+        || die "No se pudo crear .venv. Instala: sudo apt install python3-venv python3-full"
 fi
-[ -n "$PY" ] || die "Python 3 no encontrado en el PATH (se necesita 3.10+)."
+PY="$ROOT/.venv/bin/python"
 "$PY" -m pip --version >/dev/null 2>&1 || die "pip no disponible para $PY."
 command -v wget >/dev/null 2>&1 || command -v curl >/dev/null 2>&1 \
     || die "Se necesita wget o curl para bajar appimagetool."
@@ -131,8 +135,9 @@ mkdir -p "$APPDIR/usr/bin" "$TOOLS"
 cp "$DIST/Deployer"         "$APPDIR/usr/bin/"
 cp "$DIST/Deployer-service" "$APPDIR/usr/bin/"
 
-# Icono: el mismo que dibuja la tray (estrella amarilla sobre circulo oscuro):
-( cd "$ROOT" && "$PY" -c \
+# Icono: el mismo que dibuja la tray (estrella amarilla sobre circulo oscuro).
+# PYSTRAY_BACKEND=dummy: importar deployer no exige display X (build headless/CI).
+( cd "$ROOT" && PYSTRAY_BACKEND=dummy "$PY" -c \
     "import deployer; deployer.make_image().resize((256,256)).save('$APPDIR/deployer.png')" )
 
 # AppRun: el mount de la AppImage es read-only -> los datos van a
