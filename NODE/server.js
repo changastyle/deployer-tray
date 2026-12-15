@@ -92,6 +92,11 @@ const POST_ROUTES = {
   '/api/sync': (b) => (core.requestSync(), { ok: true }),
 };
 
+// Rutas de pagina que sirven la SPA (la vista la decide el JS por path)
+const SPA_PATHS = new Set([
+  '/', '/index.html', '/repos', '/settings', '/configuracion',
+]);
+
 function send(res, code, body = Buffer.alloc(0),
             ctype = 'application/json; charset=utf-8') {
   res.writeHead(code, {
@@ -124,7 +129,8 @@ function readBody(req) {
 async function handle(req, res) {
   const u = new URL(req.url, 'http://x');
   if (req.method === 'GET') {
-    if (u.pathname === '/' || u.pathname === '/index.html') {
+    // la SPA tiene una "pagina" por ruta: /repos, /configuracion, /settings
+    if (SPA_PATHS.has(u.pathname)) {
       try {
         send(res, 200, fs.readFileSync(config.INDEX_HTML),
              'text/html; charset=utf-8');

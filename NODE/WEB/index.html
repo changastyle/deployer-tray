@@ -497,25 +497,41 @@ $('#q').addEventListener('input', e => {
 $('#local').addEventListener('change', load);
 $('#sync').addEventListener('click', () => post('/api/sync').then(load));
 
-$('#gear').addEventListener('click', async () => {
-  inSettings = !inSettings;
+// Cada vista tiene su ruta: /repos (o /) y /configuracion (o /settings).
+// El gear navega con pushState; atras/adelante del browser tambien anda.
+async function loadSettingsForm() {
+  const s = await (await fetch('/api/settings')).json();
+  $('#s-user').value = s.user || '';
+  $('#s-tok').value = s.token || '';
+  $('#s-poll').value = s.poll_seconds || '';
+  $('#s-dir').value = s.download_dir || '';
+  $('#s-full').checked = !!s.download_full_repo;
+  $('#s-auto').checked = !!s.autostart;
+  $('#s-wport').value = s.web_port || 4848;
+  $('#s-ufw').checked = !!s.web_ufw;
+  updWurl();
+  $('#st-msg').textContent = '';
+}
+
+function showView(toSettings) {
+  inSettings = !!toSettings;
   $('#view-repos').hidden = inSettings;
   $('#view-settings').hidden = !inSettings;
   $('#gear').textContent = inSettings ? '←' : '⚙';
-  if (inSettings) {
-    const s = await (await fetch('/api/settings')).json();
-    $('#s-user').value = s.user || '';
-    $('#s-tok').value = s.token || '';
-    $('#s-poll').value = s.poll_seconds || '';
-    $('#s-dir').value = s.download_dir || '';
-    $('#s-full').checked = !!s.download_full_repo;
-    $('#s-auto').checked = !!s.autostart;
-    $('#s-wport').value = s.web_port || 4848;
-    $('#s-ufw').checked = !!s.web_ufw;
-    updWurl();
-    $('#st-msg').textContent = '';
-  }
+  if (inSettings) loadSettingsForm();
+}
+
+function route() {
+  const p = location.pathname + location.hash;
+  showView(/settings|configuracion/i.test(p));
+}
+
+$('#gear').addEventListener('click', () => {
+  history.pushState(null, '', inSettings ? '/repos' : '/configuracion');
+  route();
 });
+window.addEventListener('popstate', route);
+route();
 const wurlOf = () =>
   `http://${location.hostname}:${$('#s-wport').value || 4848}`;
 const updWurl = () => {

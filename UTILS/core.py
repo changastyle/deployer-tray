@@ -828,7 +828,7 @@ def save_settings(user: str, token: str, poll,
 
 
 _AUTOSTART = Path.home() / ".config" / "autostart" / "deployer.desktop"
-_DEPLOYER_PY = Path(__file__).resolve().parents[1] / "deployer.py"
+_DEPLOYER_PY = Path(__file__).resolve().parents[1] / "TRAY-DEPLOYER.py"
 
 
 def autostart_enabled() -> bool:

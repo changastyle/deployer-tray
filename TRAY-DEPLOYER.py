@@ -9,7 +9,7 @@ Sin display (server headless): este proceso SE REEMPLAZA por
 `node server.js` en foreground (apto para systemd). El modo se puede
 forzar con --service aunque haya display.
 
-Corre como proceso propio:  python3 deployer.py  [--service]
+Corre como proceso propio:  python3 TRAY-DEPLOYER.py  [--service]
 """
 import glob
 import os
@@ -220,8 +220,10 @@ def open_main(page: int):
         try:
             from gi.repository import GLib
         except Exception:
+            # Sin GTK: la web tiene una ruta por vista (/repos, /configuracion)
             import webbrowser
-            webbrowser.open(core.web_url())
+            webbrowser.open(core.web_url()
+                            + ("/configuracion" if page == 1 else "/repos"))
             return
         GLib.idle_add(work)
     return _a
@@ -1236,12 +1238,12 @@ def notify_watcher(icon) -> None:
 
 
 def _otra_instancia() -> bool:
-    """True si ya hay otro python ejecutando deployer.py."""
+    """True si ya hay otro python ejecutando TRAY-DEPLOYER.py."""
     try:
         me = os.getpid()
         for pid, args in core.list_procs():
-            if int(pid) != me and "python" in args and \
-                    args.rstrip().endswith("deployer.py"):
+            if int(pid) != me and "python" in args.lower() and \
+                    args.rstrip().lower().endswith("tray-deployer.py"):
                 return True
     except Exception:
         pass

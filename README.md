@@ -9,7 +9,7 @@ controla el servicio.
 
 | Carpeta | Rol |
 |---|---|
-| `deployer.py` | Launcher: con display levanta el servicio Node en bg + tray icon; sin display hace `node server.js` directo |
+| `TRAY-DEPLOYER.py` | Launcher: con display levanta el servicio Node en bg + tray icon; sin display hace `node server.js` directo |
 | `NODE/` | El servicio completo (Node >=22.5, cero dependencias npm) |
 | `NODE/server.js` | Entrada: daemon de sync + web `:4848` |
 | `NODE/WEB/index.html` | SPA que sirve la web (tabla de repos + settings) |
@@ -21,8 +21,8 @@ controla el servicio.
 ## Uso
 
 ```bash
-python3 deployer.py            # con display: tray icon + servicio Node
-python3 deployer.py --service  # fuerza modo daemon (sin tray)
+python3 TRAY-DEPLOYER.py            # con display: tray icon + servicio Node
+python3 TRAY-DEPLOYER.py --service  # fuerza modo daemon (sin tray)
 
 # o el servicio Node directo (headless, systemd):
 cd NODE && node server.js
