@@ -39,3 +39,4 @@ CI-CD-LOCAL/*.spec
 *~
 .DS_Store
 Thumbs.db
+listener.db*

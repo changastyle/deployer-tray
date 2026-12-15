@@ -1,34 +1,71 @@
 #!/usr/bin/env python3
-"""Tray icon de DEPLOYER (UI separada del servicio).
+"""Launcher + tray icon de DEPLOYER.
 
-Menu:
-  - Repositorios / Editar: abren la ventana principal (tabs)
-  - Repos recientes: toggle rapido de seguimiento desde el menu
-  - Sincronizar ahora: pide al servicio un ciclo inmediato
-  - Ultimas descargas: lo que bajo el servicio
-  - Detener servicio / Salir
+Con sesion grafica: levanta el servicio Node (NODE/server.js: daemon de
+sync + web :4848) en background y muestra la tray (menu sobre la misma
+SQLite que escribe el daemon).
 
-La tray clona/actualiza directamente en su propio hilo; el servicio
-(service.py) solo sincroniza la lista de repos y detecta cambios
-(releases/imagenes nuevos de los repos seguidos).
-Corre como proceso propio:  python3 deployer.py
+Sin display (server headless): este proceso SE REEMPLAZA por
+`node server.js` en foreground (apto para systemd). El modo se puede
+forzar con --service aunque haya display.
+
+Corre como proceso propio:  python3 deployer.py  [--service]
 """
+import glob
+import os
+import shutil
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 
-import pystray
-from PIL import Image
-from pystray import Menu, MenuItem as item
+ROOT = Path(__file__).resolve().parent
+NODE_SERVER = ROOT / "NODE" / "server.js"
+
+# Datos compartidos con el servicio Node: misma listener.db / CLONES / log.
+os.environ.setdefault("GH_DATA_DIR", str(ROOT / "NODE"))
+
+
+def _detect_display() -> bool:
+    """True si hay sesion grafica usable para la tray."""
+    if sys.platform in ("win32", "darwin"):
+        return True
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return True
+    # sesion X corriendo aunque el shell no la exporte (SSH a host con i3)
+    for s in glob.glob("/tmp/.X11-unix/X*"):
+        os.environ["DISPLAY"] = ":" + s.rsplit("X", 1)[-1]
+        xauth = Path.home() / ".Xauthority"
+        if not os.environ.get("XAUTHORITY") and xauth.exists():
+            os.environ["XAUTHORITY"] = str(xauth)
+        return True
+    return False
+
+
+HAS_DISPLAY = _detect_display() and "--service" not in sys.argv
+
+if HAS_DISPLAY:
+    try:
+        import pystray
+        from PIL import Image
+        from pystray import Menu, MenuItem as item
+    except Exception:
+        # display detectado pero sin conexion real (xauth de otro
+        # usuario, X roto): cae a modo servicio en vez de crashear
+        HAS_DISPLAY = False
+        pystray = Menu = item = Image = None
+else:
+    pystray = Menu = item = Image = None
 
 from UTILS import core
-from UTILS.logo_utils.generar_logo import generar_logo_png
 from UTILS.ghrepo.db import DB
 
-# service.py importa 'ghrepo' como paquete plano; exponer UTILS/ en el path
-sys.path.insert(0, str(Path(__file__).resolve().parent / "UTILS"))
+if HAS_DISPLAY:
+    from UTILS.logo_utils.generar_logo import generar_logo_png
+
+# ghrepo/core tambien importables como paquetes planos
+sys.path.insert(0, str(ROOT / "UTILS"))
 
 RECENT_LIMIT = 40
 _icon = None
@@ -1209,15 +1246,33 @@ def _otra_instancia() -> bool:
     return False
 
 
+def _exec_node_service() -> int:
+    """Headless: corre `node server.js` en foreground (exec real en
+    POSIX; en Windows un child que devuelve su exit code)."""
+    node = shutil.which("node") or shutil.which("nodejs")
+    if not node:
+        print("deployer: 'node' no encontrado en PATH "
+              "(se necesita Node >=22.5 para el servicio)",
+              file=sys.stderr)
+        return 1
+    if os.name == "posix":
+        os.execv(node, ["node", str(NODE_SERVER)])
+        return 0
+    return subprocess.call([node, str(NODE_SERVER)],
+                           cwd=str(NODE_SERVER.parent))
+
+
 def main() -> None:
     global _icon
+    if not HAS_DISPLAY:
+        sys.exit(_exec_node_service())
+    core.start_service()  # node server.js en bg: daemon + web :4848
     if _otra_instancia():
         # Dos iconos XApp se pisan el nombre en dbus; la segunda cae al
         # backend appindicator que termina en SIGSEGV. Mejor salir.
         print("deployer: ya hay una instancia corriendo; saliendo",
               file=sys.stderr)
         return
-    core.start_web()  # la web es opcional; el servicio tambien la levanta
     try:
         _icon = _XTray("deployer", "Deployer")
     except Exception:

@@ -8,6 +8,7 @@ Import dual: funciona como paquete `UTILS.core` (desde la raiz del
 proyecto) o como `core` plano (sys.path apuntando a UTILS/, como
 hace service.py).
 """
+import json
 import os
 import re
 import shutil
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request as _urlreq
 from pathlib import Path
 
 try:
@@ -511,12 +513,12 @@ def stop_service() -> None:
         db.set_meta("stop_service", "1")
 
 
-_SERVICE_PY = Path(__file__).resolve().parent / "service.py"
-_SVC_RX = re.compile(r"(^|[/\s])service\.py(\s|$)")
+_SERVER_JS = (Path(__file__).resolve().parents[1] / "NODE" / "server.js")
+_SVC_RX = re.compile(r"\bserver\.js\b")
 
 
 def service_running() -> bool:
-    """True si hay un proceso UTILS/service.py vivo."""
+    """True si hay un `node .../server.js` vivo."""
     try:
         return any(_SVC_RX.search(args) for _, args in list_procs())
     except Exception:
@@ -524,42 +526,39 @@ def service_running() -> bool:
 
 
 def start_service() -> None:
-    """Lanza UTILS/service.py detached (si ya corre no hace nada).
-    El propio servicio pone stop_service=0 y levanta la web."""
+    """Lanza el servicio Node (NODE/server.js: daemon de sync + web
+    :4848) detached; si ya corre no hace nada."""
     if service_running():
         return
+    node = shutil.which("node") or shutil.which("nodejs")
+    if not node:
+        return
+    env = dict(os.environ)
+    env["GH_DATA_DIR"] = str(_SERVER_JS.parent)
     subprocess.Popen(
-        [sys.executable, str(_SERVICE_PY)],
-        cwd=str(_SERVICE_PY.parent.parent),  # raiz del proyecto
+        [node, str(_SERVER_JS)],
+        cwd=str(_SERVER_JS.parent),
+        env=env,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=True)
 
 
 def request_clone(full_name: str) -> None:
-    """Clona/actualiza el repo directamente desde la UI (sin el servicio)."""
+    """Pide el clone/actualizacion al servicio Node via su web API
+    (localhost:web_port/api/clone). Una sola implementacion de clone:
+    la del daemon."""
     if full_name in _CLONING:
         return
     _CLONING.add(full_name)
 
     def work():
         try:
-            try:
-                from UTILS.service import sync_repo_clone
-                from UTILS.ghrepo.github_client import GitHubClient
-            except ImportError:
-                from service import sync_repo_clone
-                from ghrepo.github_client import GitHubClient
-            with DB() as db:
-                rws = [x for x in db.list_repos()
-                       if x["full_name"] == full_name]
-                if not rws:
-                    return
-                repo = rws[0]
-                settings = db.get_settings()
-                db.clear_cancel_requested(repo["id"])
-            client = GitHubClient(settings["token"])
-            with DB() as db:
-                sync_repo_clone(client, db, repo, settings, force=True)
+            req = _urlreq.Request(
+                f"http://127.0.0.1:{web_port()}/api/clone",
+                data=json.dumps({"full_name": full_name}).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST")
+            _urlreq.urlopen(req, timeout=10)
         except Exception:
             pass
         finally:
@@ -999,50 +998,10 @@ def web_url(port=None) -> str:
 
 
 def _load_webapp():
-    """Importa el modulo de la web (:4848).
-
-    web-manager-deployer.py tiene guiones en el nombre: no es importable
-    con `import` y PyInstaller nunca lo ve -> en frozen va como data en
-    _MEIPASS/UTILS/ y se carga por file location. Devuelve el modulo o
-    None si no se pudo."""
-    import importlib
-    import importlib.util
-    for name in ("web-manager-deployer", "UTILS.web-manager-deployer"):
-        try:
-            return importlib.import_module(name)
-        except ImportError:
-            continue
-    src = (Path(getattr(sys, "_MEIPASS", "") or "") / "UTILS"
-           / "web-manager-deployer.py")
-    if not src.is_file():
-        return None
-    # 'import core' dentro del modulo debe resolver a ESTE core aunque
-    # en el bundle exista como UTILS.core (tray) y no como core plano.
-    sys.modules.setdefault("core", sys.modules[__name__])
-    spec = importlib.util.spec_from_file_location("web_manager_deployer",
-                                                  src)
-    webapp = importlib.util.module_from_spec(spec)
-    try:
-        spec.loader.exec_module(webapp)
-    except Exception:
-        return None
-    return webapp
+    """DEPRECADO: la web :4848 la sirve el servicio Node (server.js)."""
+    return None
 
 
 def start_web(log=None) -> bool:
-    """Levanta la UI web (:4848) en un hilo daemon. Devuelve False si no
-    arranco (la web es opcional: la tray y el daemon funcionan igual)."""
-    webapp = _load_webapp()
-    if webapp is None:
-        if log:
-            log.warning("web ui deshabilitada: modulo no disponible")
-        return False
-    try:
-        webapp.start_in_thread()
-    except Exception as e:  # noqa: BLE001 - la web no debe frenar nada
-        if log:
-            log.warning("web ui deshabilitada: %s", e)
-        return False
-    if log:
-        log.info("web ui en http://%s:%d", webapp.HOST, webapp.PORT)
-    return True
+    """DEPRECADO: la web la levanta el servicio Node."""
+    return False
