@@ -6,13 +6,11 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 
 import * as config from './config.js';
+import * as dockerHost from './utils/docker-host/index.js';
 
 export function dockerEnv() {
-  const env = { ...process.env, DOCKER_CONFIG: config.DOCKER_CONFIG };
-  if (fs.existsSync(config.DESKTOP_SOCK)) {
-    env.DOCKER_HOST = `unix://${config.DESKTOP_SOCK}`;
-  }
-  return env;
+  // DOCKER_CONFIG aislado + DOCKER_HOST segun OS (utils/docker-host).
+  return { ...process.env, ...dockerHost.env() };
 }
 
 function _run(args, env, stdin = null) {

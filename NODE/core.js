@@ -7,6 +7,10 @@ import path from 'node:path';
 
 import * as config from './config.js';
 import * as dbm from './db.js';
+import * as procesos from './utils/procesos/index.js';
+import * as autostart from './utils/autostart/index.js';
+import * as firewall from './utils/firewall/index.js';
+import * as abrir from './utils/abrir/index.js';
 
 const KIND_LABEL = { repo: 'repo completo', image: 'imagen docker',
                      release: 'release' };
@@ -270,20 +274,8 @@ function _isOpener(args) {
 }
 
 export function listProcs() {
-  // [(pid, args)] de `ps -eo pid= -o args=`; [] si falla (p.ej. Windows).
-  try {
-    const out = _run(['ps', '-eo', 'pid=', '-o', 'args='], 5);
-    const res = [];
-    for (const l of out.split('\n')) {
-      const t = l.trim().split(/\s+/, 2);
-      if (t.length === 2) {
-        res.push([t[0], l.trim().slice(t[0].length).trim()]);
-      }
-    }
-    return res;
-  } catch {
-    return [];
-  }
+  // [(pid, args)] — implementacion por OS en utils/procesos.
+  return procesos.listar();
 }
 
 function matchRepo(repo, low) {
@@ -651,7 +643,7 @@ export function stop(fullName) {
       try {
         for (const [pid, args] of listProcs()) {
           if (args.includes(d) && !_isOpener(args)) {
-            await runAsync('kill', [pid], { timeout: 5 });
+            procesos.matar(pid);
           }
         }
       } catch { /* noop */ }
@@ -695,10 +687,7 @@ export function openFolder(fullName) {
     let dest = rws.length ? dbm.repoDir(rws[0])
                           : dbm.getSettings().download_dir;
     if (!fs.existsSync(dest)) dest = dbm.getSettings().download_dir;
-    const cmd = process.platform === 'win32' ? 'explorer'
-      : process.platform === 'darwin' ? 'open' : 'xdg-open';
-    const p = spawn(cmd, [dest], { detached: true, stdio: 'ignore' });
-    p.unref();
+    abrir.carpeta(String(dest));
   } catch { /* noop */ }
 }
 
@@ -727,27 +716,15 @@ export function saveSettings(user, token, poll,
   return null;
 }
 
-const _AUTOSTART = path.join(os.homedir(), '.config', 'autostart',
-                             'deployer.desktop');
 const _SERVER_JS = path.join(config.APP_DIR, 'server.js');
 
 export function autostartEnabled() {
-  return fs.existsSync(_AUTOSTART);
+  return autostart.enabled();
 }
 
 export function setAutostart(on) {
-  if (on) {
-    fs.mkdirSync(path.dirname(_AUTOSTART), { recursive: true });
-    fs.writeFileSync(_AUTOSTART,
-      '[Desktop Entry]\n'
-      + 'Type=Application\n'
-      + 'Name=Deployer\n'
-      + `Exec=${process.execPath} ${_SERVER_JS}\n`
-      + 'Terminal=false\n'
-      + 'X-GNOME-Autostart-enabled=true\n');
-  } else {
-    fs.rmSync(_AUTOSTART, { force: true });
-  }
+  // Windows: valor en HKCU\...\Run; Linux: .desktop en autostart.
+  autostart.set(on, process.execPath, _SERVER_JS);
 }
 
 // ---------------- interfaz web ----------------
@@ -783,40 +760,18 @@ export function webUfwEnabled() {
   }
 }
 
-function _which(cmd) {
-  const r = spawnSync(
-    process.platform === 'win32' ? 'where' : 'which', [cmd],
-    { encoding: 'utf-8' });
-  return r.status === 0;
-}
-
 export function setWebUfw(on) {
-  // Aplica `ufw allow <port>/tcp` (o lo borra). Necesita root: prueba
-  // sudo -n, pkexec y ejecucion directa. Devuelve error o null.
-  if (!_which('ufw')) return 'ufw no esta instalado';
-  const port = webPort();
-  const cmd = ['ufw', ...(on ? [] : ['delete']), 'allow', `${port}/tcp`];
-  let last = '';
-  for (const prefix of [['sudo', '-n'], ['pkexec'], []]) {
-    const [exe, args] = prefix.length
-      ? [prefix[0], [...prefix.slice(1), ...cmd]]
-      : [cmd[0], cmd.slice(1)];
-    try {
-      const r = spawnSync(exe, args, { encoding: 'utf-8', timeout: 60000 });
-      if (r.status === 0) {
-        dbm.setMeta('web_ufw', on ? '1' : '0');
-        return null;
-      }
-      last = (r.stderr || r.stdout || '').trim();
-    } catch {
-      continue;
-    }
-  }
-  return last || 'ufw requiere permisos de root';
+  // Abre (o limpia) el puerto web en el firewall del OS
+  // (ufw en Linux, netsh en Windows). Devuelve error o null.
+  if (!firewall.soportado()) return 'firewall no soportado en este OS';
+  const [err] = firewall.portRule(webPort(), on ? 'allow' : 'none', null);
+  if (err) return err;
+  dbm.setMeta('web_ufw', on ? '1' : '0');
+  return null;
 }
 
 function _markUfw(p, on) {
-  // Recuerda el estado ufw del puerto (meta ufw_open / ufw_denied).
+  // Recuerda el estado del puerto (meta ufw_open / ufw_denied).
   try {
     const _s = (key) => new Set((dbm.getMeta(key, '') || '')
       .split(',').map((x) => x.trim()).filter(Boolean));
@@ -828,68 +783,20 @@ function _markUfw(p, on) {
   } catch { /* noop */ }
 }
 
-function _ufwVerify(p, password) {
-  // Tras `ufw allow`: chequea con `ufw status` que la regla quedo.
-  if (!password) return null;
-  try {
-    const r = spawnSync('sudo', ['-S', '-k', '-p', '', 'ufw', 'status'], {
-      input: password + '\n', encoding: 'utf-8', timeout: 30000,
-    });
-    if (r.status !== 0) return null;
-    const out = r.stdout || '';
-    if (out.includes('Status: inactive')) {
-      return 'ufw esta INACTIVO: la regla quedo pero no se aplica';
-    }
-    if (out.includes(`${p}/tcp`)) {
-      return 'verificado: la regla figura activa en ufw status';
-    }
-    return 'la regla no aparece en ufw status';
-  } catch {
-    return null;
-  }
-}
-
 export function ufwPort(port, action = 'allow', password = null) {
-  // `ufw <allow|deny> <port>/tcp`. Devuelve [error|null, nota|null].
-  if (!_which('ufw')) return ['ufw no esta instalado', null];
+  // Regla allow/deny de un puerto TCP en el firewall del OS.
+  // Devuelve [error|null, nota|null].
+  if (!firewall.soportado()) {
+    return ['firewall no soportado en este OS', null];
+  }
   const p = String(port || '').trim();
   action = String(action).toLowerCase() === 'deny' ? 'deny' : 'allow';
   if (!/^\d+$/.test(p) || !(parseInt(p, 10) > 0 && parseInt(p, 10) < 65536)) {
     return [`puerto invalido: ${p}`, null];
   }
-  const rule = ['ufw', action, `${p}/tcp`];
-  if (password) {
-    try {
-      const r = spawnSync('sudo', ['-S', '-k', '-p', '', ...rule], {
-        input: password + '\n', encoding: 'utf-8', timeout: 60000,
-      });
-      if (r.status === 0) {
-        _markUfw(p, action === 'allow');
-        return [null, _ufwVerify(p, password)];
-      }
-      return [(r.stderr || r.stdout || 'sudo fallo').trim(), null];
-    } catch (e) {
-      return [String(e), null];
-    }
-  }
-  let last = '';
-  for (const prefix of [['sudo', '-n'], ['pkexec'], []]) {
-    try {
-      const [cmd, args] = prefix.length
-        ? [prefix[0], [...prefix.slice(1), ...rule]]
-        : [rule[0], rule.slice(1)];
-      const r = spawnSync(cmd, args,
-        { encoding: 'utf-8', timeout: 60000 });
-      if (r.status === 0) {
-        _markUfw(p, action === 'allow');
-        return [null, null];
-      }
-      last = (r.stderr || r.stdout || '').trim();
-    } catch {
-      continue;
-    }
-  }
-  return [last || 'ufw requiere permisos de root', null];
+  const [err, note] = firewall.portRule(p, action, password);
+  if (!err) _markUfw(p, action === 'allow');
+  return [err, note];
 }
 
 export function webUrl(port = null) {
