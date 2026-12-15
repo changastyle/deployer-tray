@@ -215,10 +215,8 @@ a:hover{text-decoration:underline}
     <div class="f"><label>GITHUB_USER</label><input id="e-user" type="text"></div>
     <div class="f"><label>GITHUB_PAT</label><input id="e-pat" type="password"></div>
     <div class="dim small">
-      <b>Windows:</b> variables de usuario persistentes (setx).<br>
-      <b>Linux:</b> <code>export</code> en <code>~/.profile</code>.<br>
+      <div id="e-os">Se cargan como variables de usuario del sistema.</div>
       Aplican ya en este servicio; las sesiones y procesos nuevos las ven.
-      <div id="e-os" style="margin-top:6px"></div>
     </div>
     <div class="btns">
       <button class="save" id="e-save">Guardar</button>
@@ -614,10 +612,12 @@ $('#s-envbtn').addEventListener('click', async () => {
   $('#e-msg').textContent = '';
   try {
     const s = await (await fetch('/api/settings')).json();
-    $('#e-os').innerHTML = `<b>Sistema detectado: ${esc(s.os)}</b>`
-      + (s.os === 'Windows' ? ' — se usa setx (variables de usuario)'
-                          : ' — se escribe en ~/.profile');
-  } catch { $('#e-os').textContent = ''; }
+    $('#e-os').innerHTML = s.os === 'Windows'
+      ? '<b>Windows:</b> variables de usuario persistentes (setx).'
+      : `<b>${esc(s.os || 'Linux')}:</b> <code>export</code>`
+        + ' en <code>~/.profile</code>.';
+  } catch { $('#e-os').textContent =
+      'Se cargan como variables de usuario del sistema.'; }
   $('#envmodal').hidden = false;
 });
 $('#e-cancel').addEventListener('click',
