@@ -116,12 +116,76 @@ def generar_logo_svg(color: str, grosor_circulo: float = 8.0, margen_corte: floa
 
 
 def generar_logo_png(color: str, size: int = 64):
-    """Rasteriza el logo con cairosvg. Devuelve una imagen PIL RGBA."""
-    import cairosvg
-    from PIL import Image
-    png = cairosvg.svg2png(bytestring=generar_logo_svg(color).encode("utf-8"),
-                           output_width=size, output_height=size)
-    return Image.open(io.BytesIO(png)).convert("RGBA")
+    """Rasteriza el logo. cairosvg si esta instalado; si no, dibujo PIL
+    directo del mismo path (Windows: cairosvg ademas exige libcairo)."""
+    try:
+        import cairosvg
+        png = cairosvg.svg2png(
+            bytestring=generar_logo_svg(color).encode("utf-8"),
+            output_width=size, output_height=size)
+        return Image.open(io.BytesIO(png)).convert("RGBA")
+    except Exception:
+        return _logo_pil(color, size)
+
+
+def _muestra_path(d: str, n: int = 24) -> list:
+    """Convierte un path SVG de comandos absolutos (M/L/C/Z) en puntos."""
+    toks = re.findall(r"[MLCZ]|[-\d.]+", d)
+    pts, i, cur = [], 0, (0.0, 0.0)
+    while i < len(toks):
+        t = toks[i]
+        if t in ("M", "L"):
+            cur = (float(toks[i + 1]), float(toks[i + 2]))
+            i += 3
+            pts.append(cur)
+        elif t == "C":
+            v = [float(x) for x in toks[i + 1:i + 7]]
+            i += 7
+            p1, p2, p3 = (v[0], v[1]), (v[2], v[3]), (v[4], v[5])
+            pts += [_pt_cubica(cur, p1, p2, p3, k / n)
+                    for k in range(1, n + 1)]
+            cur = p3
+        else:  # Z o token inesperado
+            i += 1
+    return pts
+
+
+def _logo_pil(color: str, size: int = 64, stroke: float = 8.0,
+              margen_corte: float = 6):
+    """Rasteriza el logo sin cairo: mismo path, poligonos y arco PIL."""
+    from PIL import Image, ImageDraw
+    img = Image.new("RGBA", (VIEWBOX, VIEWBOX), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(img)
+
+    # cuerpo: borde izquierdo del morro muestreado + espejo a la derecha
+    izq = []
+    for p0, p1, p2, p3 in _MORRO_IZQ:
+        izq += [_pt_cubica(p0, p1, p2, p3, k / 40) for k in range(1, 41)]
+    cuerpo = ([(128, 8)] + izq
+              + [(CUERPO_XI, CUERPO_YFIN), (CUERPO_XD, CUERPO_YFIN)]
+              + [(256 - x, y) for x, y in reversed(izq)])
+    dr.polygon(cuerpo, fill=color)
+
+    # ventana como anillo: agujero exterior + punto interior del color
+    cx, cy = VENTANA_CX, VENTANA_CY
+    r = VENTANA_R
+    dr.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(0, 0, 0, 0))
+    r = VENTANA_RPUNTO
+    dr.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color)
+
+    # tobera + alas
+    for d in (TOBERA, ALA_IZQ, ALA_DER):
+        dr.polygon(_muestra_path(d), fill=color)
+
+    # arco exterior con el hueco donde el morro lo atraviesa
+    r_in = CIRCULO_R - stroke / 2
+    semi = _semiancho_morro(CIRCULO_CY - r_in) + margen_corte
+    theta = math.degrees(math.asin(max(-0.99, min(0.99, semi / r_in))))
+    bb = [CIRCULO_CX - CIRCULO_R, CIRCULO_CY - CIRCULO_R,
+          CIRCULO_CX + CIRCULO_R, CIRCULO_CY + CIRCULO_R]
+    dr.arc(bb, start=theta - 90, end=270 - theta, fill=color,
+           width=max(1, round(stroke)))
+    return img.resize((size, size), Image.LANCZOS)
 
 
 def _nombre_archivo(color: str) -> str:

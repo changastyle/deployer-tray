@@ -1273,9 +1273,13 @@ def main() -> None:
         print("deployer: ya hay una instancia corriendo; saliendo",
               file=sys.stderr)
         return
-    try:
-        _icon = _XTray("deployer", "Deployer")
-    except Exception:
+    # _XTray es solo para Linux (XApp/GTK); el resto va por pystray.
+    if sys.platform.startswith("linux"):
+        try:
+            _icon = _XTray("deployer", "Deployer")
+        except Exception:
+            _icon = None
+    if _icon is None:
         _icon = pystray.Icon("deployer", make_image(_icon_color()),
                              "Deployer", build_menu())
     threading.Thread(target=notify_watcher, args=(_icon,), daemon=True).start()
