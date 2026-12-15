@@ -304,8 +304,15 @@ def _is_opener(args: str) -> bool:
 
 
 def list_procs() -> list:
-    """[(pid, args)] de `ps -eo pid= -o args=`; [] si falla."""
+    """[(pid, args)] de `ps -eo pid= -o args=` (POSIX) o Win32_Process
+    via PowerShell (Windows: `ps` no existe). [] si falla."""
     try:
+        if sys.platform == "win32":
+            out = _run(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process | ForEach-Object "
+                        "{ \"$($_.ProcessId)`t$($_.CommandLine)\" }"], 15)
+            return [l.strip().split("\t", 1) for l in out.splitlines()
+                    if len(l.strip().split("\t", 1)) == 2]
         out = _run(["ps", "-eo", "pid=", "-o", "args="], 5)
         return [l.strip().split(None, 1) for l in out.splitlines()
                 if len(l.strip().split(None, 1)) == 2]
@@ -514,11 +521,18 @@ def stop_service() -> None:
 
 
 _SERVER_JS = (Path(__file__).resolve().parents[1] / "NODE" / "server.js")
-_SVC_RX = re.compile(r"\bserver\.js\b")
+_SVC_RX = re.compile(r"NODE[\\/]server\.js")
 
 
 def service_running() -> bool:
-    """True si hay un `node .../server.js` vivo."""
+    """True si el servicio Node esta vivo. Primero mira el puerto web
+    (el servicio ES su web + daemon; funciona igual en todo OS), y de
+    respaldo busca `node .../NODE/server.js` entre los procesos."""
+    try:
+        with socket.create_connection(("127.0.0.1", web_port()), 0.5):
+            return True
+    except Exception:
+        pass
     try:
         return any(_SVC_RX.search(args) for _, args in list_procs())
     except Exception:
