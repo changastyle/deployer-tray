@@ -167,6 +167,10 @@ def on_quit(icon, _item):
 
 def _launch_browser(url: str) -> None:
     """Abre url en Chrome si existe; si no, navegador por defecto."""
+    if not sys.platform.startswith("linux"):
+        import webbrowser
+        webbrowser.open(url)
+        return
     import shutil as _sh
     for exe in ("google-chrome", "google-chrome-stable",
                 "chromium", "chromium-browser"):
@@ -202,7 +206,9 @@ def open_repo_folder(r) -> None:
 
 
 def open_main(page: int):
-    """Menu action: abre la ventana principal en la tab `page` (0..1)."""
+    """Menu action: abre la ventana principal en la tab `page` (0..1).
+    Sin GTK (Windows/mac no hay PyGObject): la web :4848 cubre esa
+    misma UI (tabla de repos + settings)."""
     def _a(icon, _item):
         def work():
             if _MAIN["win"] is None:
@@ -213,9 +219,11 @@ def open_main(page: int):
             return False
         try:
             from gi.repository import GLib
-            GLib.idle_add(work)
         except Exception:
-            pass
+            import webbrowser
+            webbrowser.open(core.web_url())
+            return
+        GLib.idle_add(work)
     return _a
 
 
@@ -386,14 +394,8 @@ def _repos_page(win, alive):
         core.stop(full_name)
 
     def open_port(_lbl, uri):
-        """Abre http://localhost:PORT en Chrome (fallback: navegador por defecto)."""
-        for cmd in (["google-chrome", uri], ["xdg-open", uri]):
-            try:
-                subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL)
-                break
-            except FileNotFoundError:
-                continue
+        """Abre http://localhost:PORT en el navegador."""
+        _launch_browser(uri)
         return True
 
     def cont_start(cname):

@@ -796,9 +796,16 @@ def open_folder(full_name: str) -> None:
                 Path(db.get_settings()["download_dir"])
             if not dest.exists():
                 dest = Path(db.get_settings()["download_dir"])
-        subprocess.Popen(["xdg-open", str(dest)],
-                         stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
+        if sys.platform == "win32":
+            os.startfile(str(dest))  # noqa: S606 - explorer del usuario
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(dest)],
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        else:
+            subprocess.Popen(["xdg-open", str(dest)],
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
     except Exception:
         pass
 
