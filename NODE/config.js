@@ -1,0 +1,33 @@
+// Configuracion central de DEPLOYER (version Node).
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// NODE/ es autocontenido: codigo + WEB/ + DATABASE/ (schema).
+export const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+// Credenciales (sobreescribibles por entorno)
+export const TOKEN = process.env.GH_TOKEN || '';
+export const USER = process.env.GH_USER || '';
+
+// Rutas: GH_DATA_DIR pisa todo (datos fuera del codigo si se desea).
+export const BASE_DIR = process.env.GH_DATA_DIR || APP_DIR;
+export const DB_DIR = path.join(BASE_DIR, 'DATABASE');
+export const DB_SCHEMA = path.join(APP_DIR, 'DATABASE', 'DATABASE.sql');
+export const DB_PATH = path.join(DB_DIR, 'listener.db');
+export const DOWNLOADS_DIR = path.join(BASE_DIR, 'CLONES');
+export const LOG_FILE = path.join(BASE_DIR, 'listener.log');
+
+// Docker / GHCR
+export const REGISTRY = 'ghcr.io';
+export const DOCKER_CONFIG = path.join(os.homedir(), '.ghcr-docker-config');
+export const DESKTOP_SOCK = path.join(os.homedir(), '.docker', 'desktop', 'docker.sock');
+
+// Servicio
+export const POLL_INTERVAL = parseInt(process.env.GH_POLL_SECONDS || '60', 10);
+export const TICK_SECONDS = 5; // granularidad para chequear flags de meta
+
+// Web
+export const INDEX_HTML = path.join(APP_DIR, 'WEB', 'index.html');
+export const WEB_HOST = process.env.DEPLOYER_WEB_HOST || '0.0.0.0';
+export const WEB_PORT = parseInt(process.env.DEPLOYER_WEB_PORT || '4848', 10);

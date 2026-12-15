@@ -1,0 +1,12 @@
+{
+  "name": "deployer-node",
+  "version": "1.0.0",
+  "description": "DEPLOYER en Node: daemon de sync (GitHub releases/GHCR/clones) + web :4848",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}
