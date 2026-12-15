@@ -154,6 +154,50 @@ function commonPrefix(names) {
   return p.replace(/[-_.]+$/, '');
 }
 
+// ---------------- variables de entorno del sistema ----------------
+
+const _ENV_BLOCK_RX =
+  /\n?# >>> deployer env >>>[\s\S]*?# <<< deployer env <<<\n?/g;
+const _shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+
+export function setSystemEnv(user, pat) {
+  /* Persiste GITHUB_USER/GITHUB_PAT como variables del sistema (a nivel
+     usuario): Windows -> setx (HKCU\Environment); POSIX -> bloque
+     export idempotente en ~/.profile. Ademas las aplica a ESTE proceso
+     para efecto inmediato. Devuelve [error|null, nota]. */
+  if (user) process.env.GITHUB_USER = user;
+  if (pat) process.env.GITHUB_PAT = pat;
+  if (process.platform === 'win32') {
+    for (const [k, v] of [['GITHUB_USER', user], ['GITHUB_PAT', pat]]) {
+      if (!v) continue;
+      const r = spawnSync('setx', [k, v],
+                          { encoding: 'utf-8', timeout: 10000 });
+      if (r.status !== 0) {
+        return [`setx ${k} fallo: ${(r.stderr || r.stdout || '').trim()}`,
+                null];
+      }
+    }
+    return [null,
+            'Windows: variables de usuario persistentes (setx); '
+            + 'las sesiones nuevas las ven'];
+  }
+  try {
+    const p = path.join(os.homedir(), '.profile');
+    let cur = '';
+    try { cur = fs.readFileSync(p, 'utf8'); } catch { /* no existe */ }
+    cur = cur.replace(_ENV_BLOCK_RX, '');
+    const lines = ['# >>> deployer env >>>'];
+    if (user) lines.push(`export GITHUB_USER=${_shq(user)}`);
+    if (pat) lines.push(`export GITHUB_PAT=${_shq(pat)}`);
+    lines.push('# <<< deployer env <<<');
+    if (cur && !cur.endsWith('\n')) cur += '\n';
+    fs.writeFileSync(p, cur + lines.join('\n') + '\n');
+    return [null, 'Linux: export agregado a ~/.profile (nuevos logins)'];
+  } catch (e) {
+    return [`escribir ~/.profile fallo: ${e.message || e}`, null];
+  }
+}
+
 export function maskToken(token) {
   if (!token) return '(vacio)';
   return token.length > 15

@@ -3,9 +3,10 @@ import os
 import sys
 from pathlib import Path
 
-# Credenciales (sobreescribibles por entorno)
-TOKEN = os.environ.get("GH_TOKEN", "")
-USER = os.environ.get("GH_USER", "changastyle")
+# Credenciales (sobreescribibles por entorno). Las "oficiales" son
+# GITHUB_USER/GITHUB_PAT; GH_USER/GH_TOKEN quedan como alias.
+TOKEN = os.environ.get("GITHUB_PAT") or os.environ.get("GH_TOKEN", "")
+USER = os.environ.get("GITHUB_USER") or os.environ.get("GH_USER", "changastyle")
 
 # Rutas (el proyecto vive en la raiz; el codigo en UTILS/).
 # Frozen (PyInstaller): la data persiste junto al .exe y el schema SQL

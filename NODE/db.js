@@ -146,8 +146,8 @@ export function getSettings() {
   }
   if (Number.isNaN(poll)) poll = config.POLL_INTERVAL;
   return {
-    user: getMeta('gh_user') || config.USER,
-    token: getMeta('gh_token') || config.TOKEN,
+    user: getMeta('gh_user') || config.envCreds().user,
+    token: getMeta('gh_token') || config.envCreds().pat,
     poll_seconds: Math.max(10, poll),
     download_dir: getMeta('download_dir') || config.DOWNLOADS_DIR,
     download_full_repo: getMeta('download_full_repo') === '1',

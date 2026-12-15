@@ -6,9 +6,19 @@ import { fileURLToPath } from 'node:url';
 // NODE/ es autocontenido: codigo + WEB/ + DATABASE/ (schema).
 export const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 
-// Credenciales (sobreescribibles por entorno)
-export const TOKEN = process.env.GH_TOKEN || '';
-export const USER = process.env.GH_USER || '';
+// Credenciales (sobreescribibles por entorno). Las "oficiales" son
+// GITHUB_USER/GITHUB_PAT; GH_USER/GH_TOKEN quedan como alias.
+export const TOKEN = process.env.GITHUB_PAT || process.env.GH_TOKEN || '';
+export const USER = process.env.GITHUB_USER || process.env.GH_USER || '';
+
+// Lectura viva: si el proceso setea las vars en runtime (popup de la
+// web -> /api/env) getSettings las ve sin reiniciar.
+export function envCreds() {
+  return {
+    user: process.env.GITHUB_USER || process.env.GH_USER || '',
+    pat: process.env.GITHUB_PAT || process.env.GH_TOKEN || '',
+  };
+}
 
 // Rutas: GH_DATA_DIR pisa todo (datos fuera del codigo si se desea).
 export const BASE_DIR = process.env.GH_DATA_DIR || APP_DIR;

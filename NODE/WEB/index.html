@@ -108,6 +108,22 @@ a:hover{text-decoration:underline}
    padding:8px 18px;font-weight:700;cursor:pointer;width:fit-content}
 .save:hover{background:#1a54c9}
 #st-msg{font-size:13px}
+.envst{margin:8px 0 10px;font-size:12px}
+.envst .ok{color:var(--green)}
+.envst .no{color:var(--grey)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;
+   align-items:center;justify-content:center;z-index:50}
+.mbox{background:#fff;border-radius:10px;padding:18px 20px;
+   width:min(430px,92vw);box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.mbox h3{margin:0 0 12px;font-size:16px}
+.mbox .btns{display:flex;gap:8px;margin-top:12px}
+.mbox .btns button{cursor:pointer;border-radius:6px;padding:8px 14px;
+   border:1px solid var(--border);background:#fff}
+.mbox .btns .save{border:none}
+#e-msg{font-size:13px;margin-top:8px}
+.btn-mini{background:#fff;border:1px solid var(--border);border-radius:6px;
+   padding:6px 12px;cursor:pointer;font-size:13px}
+.btn-mini:hover{background:#f4f6fb}
 .dls{padding:0 14px 30px;margin-top:25px}
 .dls details{border:1px solid var(--border);border-radius:8px;padding:8px 12px}
 .dls summary{cursor:pointer;color:#555;font-size:13px}
@@ -157,6 +173,11 @@ a:hover{text-decoration:underline}
     <div class="card"><h3>GitHub</h3>
       <div class="f"><label>Usuario</label><input id="s-user" type="text"></div>
       <div class="f"><label>Token (PAT)</label><input id="s-tok" type="password"></div>
+      <div class="dim small">El sistema lee las variables de entorno
+        <b>GITHUB_USER</b> y <b>GITHUB_PAT</b>: si estan cargadas se usan
+        automaticamente; los campos de arriba solo las sobreescriben.</div>
+      <div class="envst" id="s-envst"></div>
+      <button class="btn-mini" id="s-envbtn">Cargar como variables del sistema…</button>
     </div>
     <div class="card"><h3>General</h3>
       <div class="f"><label>Polling (seg, min 10)</label>
@@ -178,9 +199,27 @@ a:hover{text-decoration:underline}
       <label class="chk"><input id="s-ufw" type="checkbox">
         Permitir en firewall (ufw allow)</label>
     </div>
-    <div class="dim small">Un campo vacio usa el valor por defecto de config.py</div>
+    <div class="dim small">Un campo vacio usa el valor por defecto de config.js</div>
     <button class="save" id="s-save">Guardar</button>
     <div id="st-msg"></div>
+  </div>
+</div>
+
+<div id="envmodal" class="modal" hidden>
+  <div class="mbox">
+    <h3>Cargar como variables del sistema</h3>
+    <div class="f"><label>GITHUB_USER</label><input id="e-user" type="text"></div>
+    <div class="f"><label>GITHUB_PAT</label><input id="e-pat" type="password"></div>
+    <div class="dim small">
+      <b>Windows:</b> variables de usuario persistentes (setx).<br>
+      <b>Linux:</b> <code>export</code> en <code>~/.profile</code>.<br>
+      Aplican ya en este servicio; las sesiones y procesos nuevos las ven.
+    </div>
+    <div class="btns">
+      <button class="save" id="e-save">Guardar</button>
+      <button id="e-cancel">Cancelar</button>
+    </div>
+    <div id="e-msg"></div>
   </div>
 </div>
 
@@ -509,6 +548,12 @@ async function loadSettingsForm() {
   $('#s-auto').checked = !!s.autostart;
   $('#s-wport').value = s.web_port || 4848;
   $('#s-ufw').checked = !!s.web_ufw;
+  $('#s-envst').innerHTML =
+    `GITHUB_USER: ${s.env_user ? '<span class="ok">✓ cargada</span>'
+                               : '<span class="no">✗ no cargada</span>'}`
+    + ` &nbsp;·&nbsp; GITHUB_PAT: `
+    + `${s.env_pat ? '<span class="ok">✓ cargada</span>'
+                   : '<span class="no">✗ no cargada</span>'}`;
   updWurl();
   $('#st-msg').textContent = '';
 }
@@ -555,6 +600,31 @@ $('#s-save').addEventListener('click', async () => {
     if (np !== location.port && np !== parseInt(location.port))
       m.textContent += ` — puerto cambiado a ${np}`;
   } else { m.textContent = r.error || 'error'; m.style.color = 'var(--red)'; }
+});
+
+$('#s-envbtn').addEventListener('click', () => {
+  $('#e-user').value = $('#s-user').value || '';
+  $('#e-pat').value = '';
+  $('#e-msg').textContent = '';
+  $('#envmodal').hidden = false;
+});
+$('#e-cancel').addEventListener('click',
+  () => { $('#envmodal').hidden = true; });
+$('#envmodal').addEventListener('click', (e) => {
+  if (e.target.id === 'envmodal') $('#envmodal').hidden = true;
+});
+$('#e-save').addEventListener('click', async () => {
+  const r = await post('/api/env',
+    { user: $('#e-user').value.trim(), pat: $('#e-pat').value.trim() });
+  const m = $('#e-msg');
+  if (r.ok) {
+    m.textContent = 'Guardado ✓' + (r.note ? ` — ${r.note}` : '');
+    m.style.color = 'var(--green)';
+    loadSettingsForm();
+  } else {
+    m.textContent = r.error || 'error';
+    m.style.color = 'var(--red)';
+  }
 });
 
 load();

@@ -33,6 +33,8 @@ function publicSettings() {
     autostart: core.autostartEnabled(),
     web_port: core.webPort(),
     web_ufw: core.webUfwEnabled(),
+    env_user: !!config.envCreds().user,
+    env_pat: !!config.envCreds().pat,
   };
 }
 
@@ -90,6 +92,13 @@ const POST_ROUTES = {
   '/api/restart': (b) => (core.setRestart(b.names || [], !!b.on),
                           { ok: true }),
   '/api/sync': (b) => (core.requestSync(), { ok: true }),
+  '/api/env': (b) => {
+    const [err, note] = core.setSystemEnv(b.user || '', b.pat || '');
+    const out = { ok: !err };
+    if (err) out.error = err;
+    if (note) out.note = note;
+    return out;
+  },
 };
 
 // Rutas de pagina que sirven la SPA (la vista la decide el JS por path)
