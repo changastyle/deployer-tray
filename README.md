@@ -9,32 +9,34 @@ controla el servicio.
 
 | Carpeta | Rol |
 |---|---|
-| `TRAY-DEPLOYER.py` | Launcher: con display levanta el servicio Node en bg + tray icon; sin display hace `node server.js` directo |
-| `NODE/` | El servicio completo (Node >=22.5, cero dependencias npm) |
-| `NODE/server.js` | Entrada: daemon de sync + web `:4848` |
-| `NODE/WEB/index.html` | SPA que sirve la web (tabla de repos + settings) |
-| `NODE/DATABASE/` | Schema SQLite; los datos viven ahi (`listener.db`) — la tray y el daemon comparten la misma DB |
-| `UTILS/` | Soporte Python de la tray (core, ghrepo, logo) |
-| `UTILS/SCRIPTS/` | Archivo historico de la version 100% Python (service.py, web-manager, builds PyInstaller) |
-| `UTILS/OUT/` | Ultimo AppImage generado de la version Python |
+| `servicio-web-en-node/` | El servicio completo (Node >=22.5, cero dependencias npm) |
+| `servicio-web-en-node/server.js` | Entrada: daemon de sync + web `:4848` |
+| `servicio-web-en-node/utils/<feature>/` | Modulos por plataforma (index + windows + linux) |
+| `servicio-web-en-node/WEB/index.html` | SPA que sirve la web (paginas /repos y /configuracion) |
+| `servicio-web-en-node/DATABASE/` | Schema SQLite; los datos viven ahi (`listener.db`) |
+| `UI-python-tray-icon/` | Todo el lado Python: tray icon + launcher |
+| `UI-python-tray-icon/TRAY-DEPLOYER.py` | Launcher: con display levanta el servicio Node en bg + tray; sin display hace `node server.js` directo |
+| `UI-python-tray-icon/UTILS/` | Soporte Python de la tray (core, ghrepo, logo) |
+| `UI-python-tray-icon/UTILS/SCRIPTS/` | Archivo historico de la version 100% Python |
+| `UI-python-tray-icon/UTILS/OUT/` | Ultimo AppImage generado de la version Python |
 
 ## Uso
 
 ```bash
-python3 TRAY-DEPLOYER.py            # con display: tray icon + servicio Node
-python3 TRAY-DEPLOYER.py --service  # fuerza modo daemon (sin tray)
+python UI-python-tray-icon/TRAY-DEPLOYER.py            # tray + servicio
+python UI-python-tray-icon/TRAY-DEPLOYER.py --service  # fuerza modo daemon
 
 # o el servicio Node directo (headless, systemd):
-cd NODE && node server.js
+cd servicio-web-en-node && node server.js
 node server.js --once          # un solo ciclo de sync y sale
 ```
 
-La interfaz web queda en `http://localhost:4848` (tabla de repos,
-play/stop de contenedores, estrellas, sync y settings).
-Env: `DEPLOYER_WEB_HOST` (default `0.0.0.0`, usar `127.0.0.1` para solo
-local), `DEPLOYER_WEB_PORT` (default `4848`), `GH_DATA_DIR` (mover los
-datos fuera del codigo — la tray lo exporta a `NODE/` para compartir la
-DB), `GH_TOKEN` / `GH_USER` (o el campo Token en la UI),
+La interfaz web queda en `http://localhost:4848` (paginas `/repos` y
+`/configuracion`). Env: `DEPLOYER_WEB_HOST` (default `0.0.0.0`, usar
+`127.0.0.1` para solo local), `DEPLOYER_WEB_PORT` (default `4848`),
+`GH_DATA_DIR` (mover los datos fuera del codigo — la tray lo exporta a
+`servicio-web-en-node/` para compartir la DB), `GITHUB_USER` /
+`GITHUB_PAT` (alias `GH_USER`/`GH_TOKEN`; o el campo Token en la UI),
 `GH_POLL_SECONDS` (default 60).
 
 Deteccion de display (Linux): `DISPLAY`/`WAYLAND_DISPLAY` -> sesion X

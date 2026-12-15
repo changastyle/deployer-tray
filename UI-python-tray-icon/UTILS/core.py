@@ -520,14 +520,17 @@ def stop_service() -> None:
         db.set_meta("stop_service", "1")
 
 
-_SERVER_JS = (Path(__file__).resolve().parents[1] / "NODE" / "server.js")
-_SVC_RX = re.compile(r"NODE[\\/]server\.js")
+# core.py vive en UI-python-tray-icon/UTILS/; el servicio es la carpeta
+# hermana de la UI (raiz del repo /servicio-web-en-node/server.js).
+_SERVER_JS = (Path(__file__).resolve().parents[2]
+              / "servicio-web-en-node" / "server.js")
+_SVC_RX = re.compile(r"servicio-web-en-node[\\/]server\.js")
 
 
 def service_running() -> bool:
     """True si el servicio Node esta vivo. Primero mira el puerto web
     (el servicio ES su web + daemon; funciona igual en todo OS), y de
-    respaldo busca `node .../NODE/server.js` entre los procesos."""
+    respaldo busca `node .../servicio-web-en-node/server.js` entre los procesos."""
     try:
         with socket.create_connection(("127.0.0.1", web_port()), 0.5):
             return True
@@ -540,7 +543,7 @@ def service_running() -> bool:
 
 
 def start_service() -> None:
-    """Lanza el servicio Node (NODE/server.js: daemon de sync + web
+    """Lanza el servicio Node (servicio-web-en-node/server.js: daemon de sync + web
     :4848) detached; si ya corre no hace nada."""
     if service_running():
         return

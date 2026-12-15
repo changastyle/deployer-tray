@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Launcher + tray icon de DEPLOYER.
 
-Con sesion grafica: levanta el servicio Node (NODE/server.js: daemon de
-sync + web :4848) en background y muestra la tray (menu sobre la misma
-SQLite que escribe el daemon).
+Con sesion grafica: levanta el servicio Node (servicio-web-en-node/
+server.js: daemon de sync + web :4848) en background y muestra la tray
+(menu sobre la misma SQLite que escribe el daemon).
 
 Sin display (server headless): este proceso SE REEMPLAZA por
 `node server.js` en foreground (apto para systemd). El modo se puede
@@ -20,11 +20,12 @@ import threading
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-NODE_SERVER = ROOT / "NODE" / "server.js"
+ROOT = Path(__file__).resolve().parent          # UI-python-tray-icon/
+# El servicio es la carpeta hermana (misma raiz del repo).
+NODE_SERVER = (ROOT.parent / "servicio-web-en-node" / "server.js")
 
 # Datos compartidos con el servicio Node: misma listener.db / CLONES / log.
-os.environ.setdefault("GH_DATA_DIR", str(ROOT / "NODE"))
+os.environ.setdefault("GH_DATA_DIR", str(NODE_SERVER.parent))
 
 
 def _detect_display() -> bool:

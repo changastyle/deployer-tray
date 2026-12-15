@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// NODE/ es autocontenido: codigo + WEB/ + DATABASE/ (schema).
+// servicio-web-en-node/ es autocontenido: codigo + WEB/ + DATABASE/ (schema).
 export const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 // Sistema operativo detectado (se muestra en el header de la web y
