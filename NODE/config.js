@@ -6,6 +6,12 @@ import { fileURLToPath } from 'node:url';
 // NODE/ es autocontenido: codigo + WEB/ + DATABASE/ (schema).
 export const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 
+// Sistema operativo detectado (se muestra en el header de la web y
+// elige la implementacion de utils/ por plataforma).
+export const PLATFORM = process.platform;   // 'win32' | 'linux' | 'darwin'
+export const OS_NAME = (PLATFORM === 'win32' ? 'Windows'
+                      : PLATFORM === 'darwin' ? 'macOS' : 'Linux');
+
 // Credenciales (sobreescribibles por entorno). Las "oficiales" son
 // GITHUB_USER/GITHUB_PAT; GH_USER/GH_TOKEN quedan como alias.
 export const TOKEN = process.env.GITHUB_PAT || process.env.GH_TOKEN || '';

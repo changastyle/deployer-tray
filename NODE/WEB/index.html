@@ -13,6 +13,9 @@ header{background:var(--blue);color:#fff;display:flex;align-items:center;
        gap:12px;padding:8px 14px;position:sticky;top:0;z-index:10}
 header .t{font-weight:700;white-space:nowrap}
 header .sp{flex:1;display:flex;justify-content:center}
+.osb{font-size:11px;color:#e8efff;background:rgba(255,255,255,.18);
+    border-radius:10px;padding:2px 9px;margin-left:8px;
+    vertical-align:middle}
 header input[type=search]{width:min(420px,52vw);padding:5px 10px;border:none;
        border-radius:5px;font-size:14px;outline:none}
 header button{background:none;border:none;color:#fff;font-size:20px;cursor:pointer;
@@ -140,6 +143,7 @@ a:hover{text-decoration:underline}
 <body>
 <header>
   <span class="t">Deployer</span>
+  <span id="osbadge" class="osb"></span>
   <span class="sp"><input type="search" id="q" placeholder="Buscar repositorio…"></span>
   <button id="gear" title="Configuracion">⚙</button>
 </header>
@@ -214,6 +218,7 @@ a:hover{text-decoration:underline}
       <b>Windows:</b> variables de usuario persistentes (setx).<br>
       <b>Linux:</b> <code>export</code> en <code>~/.profile</code>.<br>
       Aplican ya en este servicio; las sesiones y procesos nuevos las ven.
+      <div id="e-os" style="margin-top:6px"></div>
     </div>
     <div class="btns">
       <button class="save" id="e-save">Guardar</button>
@@ -433,6 +438,7 @@ async function load() {
 }
 
 function render(s) {
+  $('#osbadge').textContent = s.os || '';
   $('#cnt').textContent = `${s.total} repos · ${s.running} en ejecucion`;
   $('#lastsync').textContent = s.last_sync || 'nunca';
   let html = '';
@@ -602,10 +608,16 @@ $('#s-save').addEventListener('click', async () => {
   } else { m.textContent = r.error || 'error'; m.style.color = 'var(--red)'; }
 });
 
-$('#s-envbtn').addEventListener('click', () => {
+$('#s-envbtn').addEventListener('click', async () => {
   $('#e-user').value = $('#s-user').value || '';
   $('#e-pat').value = '';
   $('#e-msg').textContent = '';
+  try {
+    const s = await (await fetch('/api/settings')).json();
+    $('#e-os').innerHTML = `<b>Sistema detectado: ${esc(s.os)}</b>`
+      + (s.os === 'Windows' ? ' — se usa setx (variables de usuario)'
+                          : ' — se escribe en ~/.profile');
+  } catch { $('#e-os').textContent = ''; }
   $('#envmodal').hidden = false;
 });
 $('#e-cancel').addEventListener('click',

@@ -22,6 +22,7 @@ import http from 'node:http';
 import * as config from './config.js';
 import * as core from './core.js';
 import { log, serviceMain } from './service.js';
+import { setSystemEnv } from './utils/variables-de-entorno/index.js';
 
 function publicSettings() {
   const s = core.getSettingsSafe();
@@ -35,6 +36,7 @@ function publicSettings() {
     web_ufw: core.webUfwEnabled(),
     env_user: !!config.envCreds().user,
     env_pat: !!config.envCreds().pat,
+    os: config.OS_NAME,
   };
 }
 
@@ -93,7 +95,7 @@ const POST_ROUTES = {
                           { ok: true }),
   '/api/sync': (b) => (core.requestSync(), { ok: true }),
   '/api/env': (b) => {
-    const [err, note] = core.setSystemEnv(b.user || '', b.pat || '');
+    const [err, note] = setSystemEnv(b.user || '', b.pat || '');
     const out = { ok: !err };
     if (err) out.error = err;
     if (note) out.note = note;
