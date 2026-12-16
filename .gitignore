@@ -28,6 +28,12 @@ CI-CD-LOCAL/tools/
 CI-CD-LOCAL/*.AppDir/
 CI-CD-LOCAL/*.spec
 
+# Artefactos de prueba/desarrollo (no son del repo)
+.playwright-mcp/
+listener.out
+nul
+/*.png
+
 # Secrets
 .env
 .env.*
