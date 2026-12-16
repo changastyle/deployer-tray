@@ -88,6 +88,9 @@ COLOR_OFF = "#1a1a1a"     # cohete negro: el servicio esta detenido
 
 def make_image(color: str = COLOR_OK) -> Image.Image:
     """Logo cohete rasterizado a 64x64 para la tray."""
+    # lazy: el import de arriba es solo-con-display y en headless/builds
+    # (AppImage icon) make_image tiene que funcionar igual.
+    from UTILS.logo_utils.generar_logo import generar_logo_png
     return generar_logo_png(color, 64)
 
 
