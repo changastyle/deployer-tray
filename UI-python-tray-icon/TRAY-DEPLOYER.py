@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parent          # UI-python-tray-icon/
 # El servicio es la carpeta hermana (misma raiz del repo).
 NODE_SERVER = (ROOT.parent / "servicio-web-en-node" / "server.js")
 
-# Datos compartidos con el servicio Node: misma listener.db / CLONES / log.
+# Datos compartidos con el servicio Node: misma listener.db /
+# REPOS-CLONADOS / log.
 os.environ.setdefault("GH_DATA_DIR", str(NODE_SERVER.parent))
 
 

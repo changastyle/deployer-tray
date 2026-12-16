@@ -2,6 +2,10 @@
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+// Se importan los impl directos (no el index, que ya importa este
+// archivo: seria circular). No importan config: no hay ciclo.
+import * as _envLin from './utils/variables-de-entorno/linux.js';
+import * as _envWin from './utils/variables-de-entorno/windows.js';
 
 // servicio-web-en-node/ es autocontenido: codigo + WEB/ + DATABASE/ (schema).
 export const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -14,15 +18,21 @@ export const OS_NAME = (PLATFORM === 'win32' ? 'Windows'
 
 // Credenciales (sobreescribibles por entorno). Las "oficiales" son
 // GITHUB_USER/GITHUB_PAT; GH_USER/GH_TOKEN quedan como alias.
-export const TOKEN = process.env.GITHUB_PAT || process.env.GH_TOKEN || '';
-export const USER = process.env.GITHUB_USER || process.env.GH_USER || '';
+// Si el proceso no heredo la var de su padre, se lee de la persistencia
+// del OS (registro HKCU\Environment / ~/.profile).
+const _sysEnv = (PLATFORM === 'win32' ? _envWin : _envLin);
+const _env = (n) =>
+  process.env[n] || _sysEnv.getSystemEnv(n) || '';
+
+export const TOKEN = _env('GITHUB_PAT') || process.env.GH_TOKEN || '';
+export const USER = _env('GITHUB_USER') || process.env.GH_USER || '';
 
 // Lectura viva: si el proceso setea las vars en runtime (popup de la
 // web -> /api/env) getSettings las ve sin reiniciar.
 export function envCreds() {
   return {
-    user: process.env.GITHUB_USER || process.env.GH_USER || '',
-    pat: process.env.GITHUB_PAT || process.env.GH_TOKEN || '',
+    user: _env('GITHUB_USER') || process.env.GH_USER || '',
+    pat: _env('GITHUB_PAT') || process.env.GH_TOKEN || '',
   };
 }
 
@@ -31,7 +41,10 @@ export const BASE_DIR = process.env.GH_DATA_DIR || APP_DIR;
 export const DB_DIR = path.join(BASE_DIR, 'DATABASE');
 export const DB_SCHEMA = path.join(APP_DIR, 'DATABASE', 'DATABASE.sql');
 export const DB_PATH = path.join(DB_DIR, 'listener.db');
-export const DOWNLOADS_DIR = path.join(BASE_DIR, 'CLONES');
+// Los clones van un nivel arriba del dir de datos, junto a la raiz del
+// proyecto: DEPLOYER/REPOS-CLONADOS/<name>.
+export const DOWNLOADS_DIR = path.join(path.dirname(BASE_DIR),
+                                       'REPOS-CLONADOS');
 export const LOG_FILE = path.join(BASE_DIR, 'listener.log');
 
 // Docker / GHCR

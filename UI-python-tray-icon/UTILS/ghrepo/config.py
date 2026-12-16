@@ -21,7 +21,8 @@ DB_DIR = BASE_DIR / "DATABASE"
 DB_SCHEMA = (Path(sys._MEIPASS) / "DATABASE" / "DATABASE.sql" if _FROZEN
              else DB_DIR / "DATABASE.sql")
 DB_PATH = DB_DIR / "listener.db"
-DOWNLOADS_DIR = BASE_DIR / "CLONES"
+# Un nivel arriba del dir de datos: DEPLOYER/REPOS-CLONADOS/<name>.
+DOWNLOADS_DIR = BASE_DIR.parent / "REPOS-CLONADOS"
 
 # Docker / GHCR (mismo criterio que descargar-imagen-github.py)
 REGISTRY = "ghcr.io"

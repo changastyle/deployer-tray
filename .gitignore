@@ -18,7 +18,7 @@ env/
 DATABASE/*.db
 DATABASE/*.db-*
 listener.log
-CLONES/
+REPOS-CLONADOS/
 
 # Artefactos de build (se compilan en la nube; nada de binarios en git)
 OUT/

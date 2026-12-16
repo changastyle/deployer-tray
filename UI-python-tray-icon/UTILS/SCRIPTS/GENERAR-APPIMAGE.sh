@@ -238,5 +238,5 @@ echo "    OUT/$(basename "$APPIMAGE")"
 echo
 echo "  IMPORTANTE: necesita FUSE en el host (o correr con"
 echo "  --appimage-extract-and-run). Los datos persisten en"
-echo "  ~/.local/share/deployer (database + CLONES)."
+echo "  ~/.local/share/deployer (database + REPOS-CLONADOS)."
 echo

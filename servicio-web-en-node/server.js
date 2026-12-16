@@ -7,7 +7,7 @@
 // Endpoints:
 //   GET  /                  -> SPA (WEB/index.html)
 //   GET  /api/state?q&local -> snapshot completo (repos+docker+progreso)
-//   GET  /api/settings      -> settings (token enmascarado) + autostart
+//   GET  /api/settings      -> settings + autostart + flags env
 //   POST /api/settings      -> {user,token,poll,dir,full_repo,autostart}
 //   POST /api/follow|clone|cancel|play|stop|open   {full_name}
 //   POST /api/container     -> {name, action:"start"|"stop"}
@@ -18,16 +18,19 @@
 // Env: DEPLOYER_WEB_HOST (default 0.0.0.0) / DEPLOYER_WEB_PORT (4848).
 import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 
 import * as config from './config.js';
 import * as core from './core.js';
+import * as dbm from './db.js';
+import { GitHubClient } from './github.js';
 import { log, serviceMain } from './service.js';
 import { setSystemEnv } from './utils/variables-de-entorno/index.js';
 
 function publicSettings() {
   const s = core.getSettingsSafe();
   return {
-    user: s.user, token: core.maskToken(s.token),
+    user: s.user, token: s.token || '',
     poll_seconds: s.poll_seconds,
     download_dir: s.download_dir,
     download_full_repo: s.download_full_repo,
@@ -94,6 +97,19 @@ const POST_ROUTES = {
   '/api/restart': (b) => (core.setRestart(b.names || [], !!b.on),
                           { ok: true }),
   '/api/sync': (b) => (core.requestSync(), { ok: true }),
+  '/api/gh-repo': (b) => {
+    // Recibe el objeto repo de GitHub (de /api/github/repos): lo trackea,
+    // lo marca seguido y opcionalmente dispara el clone inmediato.
+    const r = b.repo;
+    if (!r || !r.full_name) return { ok: false, error: 'repo requerido' };
+    dbm.upsertRepo(r);
+    if (b.action === 'follow' || b.action === 'clone')
+      dbm.setFollowed(r.full_name, true);
+    if (b.action === 'unfollow')
+      dbm.setFollowed(r.full_name, false);
+    if (b.action === 'clone') core.requestClone(r.full_name);
+    return { ok: true };
+  },
   '/api/env': (b) => {
     const [err, note] = setSystemEnv(b.user || '', b.pat || '');
     const out = { ok: !err };
@@ -105,7 +121,8 @@ const POST_ROUTES = {
 
 // Rutas de pagina que sirven la SPA (la vista la decide el JS por path)
 const SPA_PATHS = new Set([
-  '/', '/index.html', '/repos', '/settings', '/configuracion',
+  '/', '/index.html', '/repos', '/repos-clonados', '/settings',
+  '/configuracion', '/github',
 ]);
 
 function send(res, code, body = Buffer.alloc(0),
@@ -155,6 +172,83 @@ async function handle(req, res) {
       sendJson(res, core.buildSnapshot(q, local));
     } else if (u.pathname === '/api/settings') {
       sendJson(res, publicSettings());
+    } else if (u.pathname === '/api/github/repos') {
+      // Todos los repos de la cuenta, marcados si ya estan trackeados.
+      try {
+        const s = core.getSettingsSafe();
+        const client = new GitHubClient(s.token);
+        const gh = await client.listRepos();
+        const mine = new Map(dbm.listRepos()
+          .map((r) => [r.full_name, r]));
+        sendJson(res, gh.map((r) => ({
+          id: r.id, name: r.name, full_name: r.full_name,
+          private: !!r.private, html_url: r.html_url,
+          pushed_at: r.pushed_at, size: r.size,
+          language: r.language || '',
+          description: r.description || '',
+          followed: !!mine.get(r.full_name)?.followed,
+          tracked: mine.has(r.full_name),
+        })));
+      } catch (e) {
+        sendJson(res, { error: String(e.message || e) }, 500);
+      }
+    } else if (u.pathname === '/api/github/repo-activity') {
+      // Commits por dia de UN repo (para su mini-heatmap). La UI lo pide
+      // lazy por fila visible.
+      try {
+        const fn = u.searchParams.get('full_name') || '';
+        if (!/^[^/]+\/[^/]+$/.test(fn))
+          return sendJson(res, { error: 'full_name invalido' }, 400);
+        const s = core.getSettingsSafe();
+        const client = new GitHubClient(s.token);
+        // author= filtra: en forks solo cuentan los commits propios,
+        // no toda la historia upstream.
+        const params = { per_page: 100 };
+        if (s.user) params.author = s.user;
+        const cs = await client._get(`/repos/${fn}/commits`, params) || [];
+        const days = {};
+        for (const c of cs) {
+          const d = ((c.commit && c.commit.author
+                      && c.commit.author.date) || '').slice(0, 10);
+          if (!d) continue;
+          const day = days[d] = days[d] || { n: 0, titles: [] };
+          day.n++;
+          const msg = (c.commit && c.commit.message || '')
+            .split('\n')[0].trim();
+          if (msg && day.titles.length < 6) {
+            day.titles.push(`${(c.sha || '').slice(0, 7)} ${msg}`);
+          }
+        }
+        sendJson(res, days);
+      } catch (e) {
+        sendJson(res, { error: String(e.message || e) }, 500);
+      }
+    } else if (u.pathname === '/api/readme') {
+      // README.* del clone local de un repo trackeado.
+      const fn = u.searchParams.get('fn') || '';
+      const repo = dbm.listRepos().find((x) => x.full_name === fn);
+      if (!repo) return sendJson(res, { error: 'repo desconocido' }, 404);
+      const d = dbm.repoDir(repo);
+      let f = null;
+      try {
+        f = fs.existsSync(d) && fs.readdirSync(d, { withFileTypes: true })
+          .find((e) => e.isFile() && /^readme(\.[a-z]+)?$/i.test(e.name))
+          ?.name;
+      } catch { /* noop */ }
+      if (!f) return sendJson(res, { error: 'sin README' }, 404);
+      sendJson(res, { ok: true, name: f,
+        text: fs.readFileSync(path.join(d, f), 'utf8').slice(0, 400000) });
+    } else if (u.pathname === '/api/github/activity') {
+      // Eventos recientes de la cuenta (pushes, PRs, creates) para el
+      // cuadro de actividad por dia/repo.
+      try {
+        const s = core.getSettingsSafe();
+        const client = new GitHubClient(s.token);
+        sendJson(res, await client.listEvents(
+          s.user || config.USER));
+      } catch (e) {
+        sendJson(res, { error: String(e.message || e) }, 500);
+      }
     } else {
       sendJson(res, { error: 'not found' }, 404);
     }

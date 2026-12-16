@@ -5,6 +5,17 @@ import { spawnSync } from 'node:child_process';
 
 const VARS = [['GITHUB_USER', 'user'], ['GITHUB_PAT', 'pat']];
 
+// Lee una variable de usuario del registro (HKCU\Environment). Sirve
+// cuando el proceso fue lanzado desde un shell que no heredo el setx
+// (p.ej. el tray o un bash ajeno a la sesion).
+export function getSystemEnv(name) {
+  const r = spawnSync('reg', ['query', 'HKCU\\Environment', '/v', name],
+                      { encoding: 'utf-8' });
+  if (r.status !== 0) return '';
+  const m = /REG_(?:EXPAND_)?SZ\s+(.+)$/m.exec(r.stdout || '');
+  return m ? m[1].trim() : '';
+}
+
 export function setSystemEnv(user, pat) {
   for (const [k, campo] of VARS) {
     const v = { user, pat }[campo];

@@ -10,6 +10,22 @@ const BLOCK_RX =
 
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
+// Lee una var `export NAME=...` de ~/.profile (deshace el quoting shq).
+// Sirve cuando el proceso no heredo la variable de su padre.
+export function getSystemEnv(name) {
+  try {
+    const txt = fs.readFileSync(path.join(os.homedir(), '.profile'),
+                                'utf8');
+    const m = new RegExp(`^export ${name}=(.*)$`, 'm').exec(txt);
+    if (!m) return '';
+    let v = m[1].trim();
+    if (v.startsWith("'") && v.endsWith("'"))
+      v = v.slice(1, -1).replace(/'\\''/g, "'");
+    else if (v.startsWith('"') && v.endsWith('"')) v = v.slice(1, -1);
+    return v;
+  } catch { return ''; }
+}
+
 export function setSystemEnv(user, pat) {
   try {
     const p = path.join(os.homedir(), '.profile');

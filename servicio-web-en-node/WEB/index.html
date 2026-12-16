@@ -11,7 +11,8 @@
 body{margin:0;font:14px/1.4 system-ui,"Segoe UI",Ubuntu,sans-serif;color:#24292f;background:#fff}
 header{background:var(--blue);color:#fff;display:flex;align-items:center;
        gap:12px;padding:8px 14px;position:sticky;top:0;z-index:10}
-header .t{font-weight:700;white-space:nowrap}
+header .t{font-weight:700;white-space:nowrap;cursor:pointer}
+header .t:hover{text-decoration:underline}
 header .sp{flex:1;display:flex;justify-content:center}
 .osb{font-size:11px;color:#e8efff;background:rgba(255,255,255,.18);
     border-radius:10px;padding:2px 9px;margin-left:8px;
@@ -29,6 +30,13 @@ header button:hover{background:rgba(255,255,255,.15)}
 .chk{color:var(--blue);cursor:pointer;user-select:none;white-space:nowrap}
 .tbl{padding:0 14px}
 #rows{padding-top:10px}
+.loader{display:flex;align-items:center;justify-content:center;gap:9px;
+        padding:26px;color:var(--grey);font-size:13px}
+.loader[hidden]{display:none}
+.spin{width:14px;height:14px;border:2px solid #cfd6dd;
+      border-top-color:var(--blue);border-radius:50%;
+      animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
 .thead,.row{display:grid;align-items:start;
      grid-template-columns:250px 70px 150px 160px 70px 80px 110px 90px 90px 110px;gap:10px}
 .thead{font-weight:700;border-bottom:2px solid var(--border);
@@ -64,6 +72,14 @@ a:hover{text-decoration:underline}
       font-size:0;vertical-align:middle}
 .dot-on{background:var(--green)}
 .dot-off{background:transparent;border:2px solid #c3c7cd;width:9px;height:9px}
+.readmebtn{cursor:pointer;border:1px solid var(--blue);color:var(--blue);
+  background:#eef4ff;border-radius:6px;padding:1px 8px;font-size:11px;
+  font-weight:600}
+.readmebtn:hover{background:var(--blue);color:#fff}
+.dirp{cursor:pointer;font-family:Consolas,Menlo,monospace;font-size:11px;
+      direction:rtl;text-align:left}
+.dirp span,.dirp bdo{direction:ltr;unicode-bidi:embed}
+.dirp:hover{color:var(--blue)}
 .urld{color:var(--grey);font-size:12px;white-space:nowrap;overflow:hidden;
       text-overflow:ellipsis;margin-top:1px}
 .runline{font-size:12px;margin-top:2px;min-height:15px}
@@ -116,6 +132,7 @@ a:hover{text-decoration:underline}
 .envst .no{color:var(--grey)}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;
    align-items:center;justify-content:center;z-index:50}
+.modal[hidden]{display:none}
 .mbox{background:#fff;border-radius:10px;padding:18px 20px;
    width:min(430px,92vw);box-shadow:0 8px 30px rgba(0,0,0,.3)}
 .mbox h3{margin:0 0 12px;font-size:16px}
@@ -123,6 +140,24 @@ a:hover{text-decoration:underline}
 .mbox .btns button{cursor:pointer;border-radius:6px;padding:8px 14px;
    border:1px solid var(--border);background:#fff}
 .mbox .btns .save{border:none;background:var(--blue);color:#fff}
+.mdbig{width:min(860px,92vw);max-height:86vh;display:flex;flex-direction:column}
+.rmtop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rmtop h3{margin:0}
+#rm-x{border:none;background:none;font-size:16px;cursor:pointer;color:var(--grey)}
+.mdview{overflow:auto;font-size:13px;line-height:1.55;color:#24292f;
+        border-top:1px solid #eee;padding-top:10px;margin-top:8px}
+.mdview h1,.mdview h2{border-bottom:1px solid #eee;padding-bottom:4px}
+.mdview pre{background:#f6f8fa;border-radius:6px;padding:10px;overflow:auto}
+.mdview code{background:#f6f8fa;border-radius:4px;padding:1px 5px;
+            font-family:Consolas,Menlo,monospace;font-size:12px}
+.mdview pre code{padding:0;background:none}
+.mdview blockquote{border-left:3px solid #ddd;margin:6px 0;padding:0 10px;
+                   color:var(--grey)}
+.mdview img{max-width:100%}
+.mdview ul{padding-left:22px;margin:4px 0}
+.mdview table{border-collapse:collapse;margin:8px 0;font-size:12px}
+.mdview th,.mdview td{border:1px solid #ddd;padding:4px 10px;text-align:left}
+.mdview th{background:#f6f8fa}
 #e-msg{font-size:13px;margin-top:8px}
 .btn-mini{background:#fff;border:1px solid var(--border);border-radius:6px;
    padding:6px 12px;cursor:pointer;font-size:13px}
@@ -138,20 +173,51 @@ a:hover{text-decoration:underline}
 .dls .dl-ok td{color:var(--green)}
 .dls .dl-bad td{color:#d73a49}
 .empty{padding:30px;text-align:center;color:var(--grey)}
+.ghlist{padding:0 14px 30px}
+.ghr{display:flex;align-items:center;gap:12px;padding:14px 12px;
+   background:#fff;border-bottom:1px solid var(--border)}
+.ghr .info{flex:1;min-width:0}
+.ghr .nm{font-size:15px}
+.ghr .nm a{color:var(--blue);text-decoration:none;font-weight:600}
+.ghr .nm a:hover{text-decoration:underline}
+.ghr .sub{margin-top:3px;font-size:12px;color:var(--grey);
+   display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ghr .langdot{display:inline-block;width:10px;height:10px;
+   border-radius:50%;margin-right:4px;vertical-align:-1px}
+.ghr .desc{color:var(--grey);font-size:12px;margin-top:2px}
+.ghr .priv{color:#9a6700;border:1px solid #d4a72c66;border-radius:10px;
+   font-size:11px;padding:0 7px;margin-left:6px}
+.ghr .foll{color:var(--green);font-size:12px;white-space:nowrap}
+.ghr button{white-space:nowrap}
+.hmwrap{display:flex;gap:4px;margin-top:6px}
+.hmdays{display:grid;grid-template-rows:repeat(7,10px);gap:2px;
+   font-size:9px;color:var(--grey);line-height:10px;width:22px;
+   margin-top:12px}
+.hmcol{flex:0 0 auto}
+.hmmonths{position:relative;height:12px;font-size:9px;
+   color:var(--grey)}
+.hmmonths span{position:absolute;white-space:nowrap}
+.hm{display:grid;grid-template-rows:repeat(7,10px);
+   grid-auto-flow:column;gap:2px;width:fit-content}
+.hm i{width:10px;height:10px;border-radius:2px;background:#ebedf0}
+.hm i.c1{background:#9be9a8}
+.hm i.c2{background:#40c463}
+.hm i.c3{background:#30a14e}
+.hm i.c4{background:#216e39}
 </style>
 </head>
 <body>
 <header>
-  <span class="t">Deployer</span>
+  <span class="t" id="home" title="Ver proyectos corriendo">Deployer</span>
   <span id="osbadge" class="osb"></span>
   <span class="sp"><input type="search" id="q" placeholder="Buscar repositorio…"></span>
+  <button id="ghbtn" title="Mis repos en GitHub">☁</button>
   <button id="gear" title="Configuracion">⚙</button>
 </header>
 
 <div id="view-repos">
   <div class="bar">
     <span id="cnt" class="dim"></span>
-    <label class="chk"><input type="checkbox" id="local" checked> solo locales</label>
     <button id="sync">⟳ Sync ahora</button>
   </div>
   <div class="tbl">
@@ -164,6 +230,8 @@ a:hover{text-decoration:underline}
       <div class="center">Iniciado</div><div class="center">Control</div>
     </div>
     <div id="rows"></div>
+    <div id="loader" class="loader"><span class="spin"></span>
+      Cargando repos…</div>
   </div>
   <div class="dls">
     <details><summary>Ultimas descargas · ultima sync: <span id="lastsync">—</span></summary>
@@ -172,11 +240,21 @@ a:hover{text-decoration:underline}
   </div>
 </div>
 
+<div id="view-gh" hidden>
+  <div class="bar">
+    <span id="ghcnt" class="dim"></span>
+    <button id="gh-reload">⟳ Recargar</button>
+  </div>
+  <div id="ghrows" class="ghlist"></div>
+</div>
+
 <div id="view-settings" hidden>
   <div class="cards">
     <div class="card"><h3>GitHub</h3>
-      <div class="f"><label>Usuario</label><input id="s-user" type="text"></div>
-      <div class="f"><label>Token (PAT)</label><input id="s-tok" type="password"></div>
+      <div class="f"><label>Usuario</label><input id="s-user" type="text"
+        autocomplete="off" data-lpignore="true" data-1p-ignore></div>
+      <div class="f"><label>Token (PAT)</label><input id="s-tok" type="text"
+        autocomplete="off" data-lpignore="true" data-1p-ignore></div>
       <div class="dim small">El sistema lee las variables de entorno
         <b>GITHUB_USER</b> y <b>GITHUB_PAT</b>: si estan cargadas se usan
         automaticamente; los campos de arriba solo las sobreescriben.</div>
@@ -201,7 +279,7 @@ a:hover{text-decoration:underline}
           <a id="s-wurl" class="wurl" href="#" target="_blank"
              rel="noopener"></a></div></div>
       <label class="chk"><input id="s-ufw" type="checkbox">
-        Permitir en firewall (ufw allow)</label>
+        Permitir en firewall (regla de entrada TCP)</label>
     </div>
     <div class="dim small">Un campo vacio usa el valor por defecto de config.js</div>
     <button class="save" id="s-save">Guardar</button>
@@ -209,11 +287,21 @@ a:hover{text-decoration:underline}
   </div>
 </div>
 
+<div id="readmemodal" class="modal" hidden>
+  <div class="mbox mdbig">
+    <div class="rmtop"><h3 id="rm-title">README</h3>
+      <button id="rm-x" title="Cerrar">✕</button></div>
+    <div id="rm-body" class="mdview dim">Cargando…</div>
+  </div>
+</div>
+
 <div id="envmodal" class="modal" hidden>
   <div class="mbox">
     <h3>Cargar como variables del sistema</h3>
-    <div class="f"><label>GITHUB_USER</label><input id="e-user" type="text"></div>
-    <div class="f"><label>GITHUB_PAT</label><input id="e-pat" type="password"></div>
+    <div class="f"><label>GITHUB_USER</label><input id="e-user" type="text"
+      autocomplete="off" data-lpignore="true" data-1p-ignore></div>
+    <div class="f"><label>GITHUB_PAT</label><input id="e-pat" type="text"
+      autocomplete="off" data-lpignore="true" data-1p-ignore></div>
     <div class="dim small">
       <div id="e-os">Se cargan como variables de usuario del sistema.</div>
       Aplican ya en este servicio; las sesiones y procesos nuevos las ven.
@@ -231,7 +319,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const expanded = {};          // full_name -> bool (filas de contenedores)
-let q = '', inSettings = false;
+let q = '', view = 'repos';   // 'repos' | 'settings' | 'github'
 
 const RUN = {
   running: '',
@@ -248,7 +336,8 @@ async function post(path, body) {
   try {
     const r = await fetch(path, {method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify(body || {})});
+      body: JSON.stringify(body || {}),
+      signal: AbortSignal.timeout(20000)});
     return await r.json();
   } catch (e) { return {ok:false, error:String(e)}; }
 }
@@ -373,10 +462,18 @@ function repoCell(r) {
                         : '<span class="dot-off">●</span>';
   let html = `<div class="repoline">${dot} <span class="nm">${esc(r.name)}</span>
     <button class="iconbtn" data-act="clone" data-fn="${esc(r.full_name)}"
-      title="${r.exists ? 'Actualizar' : 'Clonar'}">⟳</button></div>
+      title="${r.exists ? 'Actualizar' : 'Clonar'}">⟳</button>
+    ${r.readme ? `<button class="readmebtn" data-act="readme"
+      data-fn="${esc(r.full_name)}"
+      title="Ver ${esc(r.readme)}">📄 ${esc(r.readme)}</button>`
+      : ''}</div>
     <div class="urld">${r.html_url
       ? `<a href="${esc(r.html_url)}" target="_blank" rel="noopener">${esc(r.html_url)}</a>`
       : esc(r.full_name)}</div>
+    ${r.exists ? `<div class="urld dirp" data-act="open"
+      data-fn="${esc(r.full_name)}"
+      title="${esc(r.dir)} — click para abrir"><span>📁 </span><bdo
+      dir="ltr">${esc(r.dir)}</bdo></div>` : ''}
     <div class="runline">${r.pend
       ? `<span class="st-pend">${esc(r.pend)}</span>`
       : (RUN[r.run_kind] || '')}${r.error
@@ -395,14 +492,16 @@ function mainRow(r) {
   const ctrl =
     (r.pend ? '' :
       (r.can_play ? `<button class="play" data-act="play"
-          data-fn="${esc(r.full_name)}" title="Arrancar">▶</button>` : '') +
+          data-fn="${esc(r.full_name)}"
+          title="Arrancar${r.launch ? ': ' + esc(r.launch) : ''}">▶</button>`
+        : '') +
       (r.running ? `<button class="stp" data-act="stop"
           data-fn="${esc(r.full_name)}" title="Parar">⏹</button>` : '')) +
     `<button class="star ${r.followed ? '' : 'off'}" data-act="follow"
       data-fn="${esc(r.full_name)}" title="Seguir">${r.followed ? '★' : '☆'}</button>`;
   const upd = r.last
     ? `${r.last.slice(8,10)}/${r.last.slice(5,7)}/${r.last.slice(0,4)}` +
-      `<br>${r.last.slice(11,16)}`
+      `<br>${esc(timeAgo(r.last))}`
     : '—';
   return `<div class="row" data-repo="${esc(r.full_name)}">
     <div>${repoCell(r)}</div>
@@ -426,17 +525,22 @@ function mainRow(r) {
   </div>`;
 }
 
+let _gotState = false;
 async function load() {
-  if (inSettings) return;
+  if (view !== 'repos') return;
   try {
-    const r = await fetch(`/api/state?q=${encodeURIComponent(q)}&local=${$('#local').checked ? 1 : 0}`);
+    const r = await fetch(`/api/state?q=${encodeURIComponent(q)}&local=1`);
     const s = await r.json();
+    _gotState = true;
+    $('#loader').hidden = true;
     render(s);
-  } catch (e) { /* servicio caido: reintenta el proximo tick */ }
+  } catch (e) { /* servicio caido: el loader sigue girando */ }
 }
 
+let OS = '';
 function render(s) {
-  $('#osbadge').textContent = s.os || '';
+  OS = s.os || '';
+  $('#osbadge').textContent = OS;
   $('#cnt').textContent = `${s.total} repos · ${s.running} en ejecucion`;
   $('#lastsync').textContent = s.last_sync || 'nunca';
   let html = '';
@@ -482,6 +586,8 @@ $('#rows').addEventListener('click', e => {
   switch (el.dataset.act) {
     case 'follow':    post('/api/follow', {full_name: fn}).then(load); break;
     case 'clone':     post('/api/clone',  {full_name: fn}).then(load); break;
+    case 'open':      post('/api/open',   {full_name: fn}); break;
+    case 'readme':    openReadme(fn); break;
     case 'cancel':    post('/api/cancel', {full_name: fn}).then(load); break;
     case 'play':      post('/api/play',   {full_name: fn}).then(load); break;
     case 'allow': {
@@ -535,15 +641,18 @@ $('#rows').addEventListener('dblclick', e => {
 let qTimer = null;
 $('#q').addEventListener('input', e => {
   clearTimeout(qTimer);
-  qTimer = setTimeout(() => { q = e.target.value; load(); }, 250);
+  qTimer = setTimeout(() => {
+    q = e.target.value;
+    view === 'github' ? renderGh() : load();
+  }, 250);
 });
-$('#local').addEventListener('change', load);
 $('#sync').addEventListener('click', () => post('/api/sync').then(load));
 
 // Cada vista tiene su ruta: /repos (o /) y /configuracion (o /settings).
 // El gear navega con pushState; atras/adelante del browser tambien anda.
 async function loadSettingsForm() {
   const s = await (await fetch('/api/settings')).json();
+  OS = s.os || OS;
   $('#s-user').value = s.user || '';
   $('#s-tok').value = s.token || '';
   $('#s-poll').value = s.poll_seconds || '';
@@ -562,23 +671,240 @@ async function loadSettingsForm() {
   $('#st-msg').textContent = '';
 }
 
-function showView(toSettings) {
-  inSettings = !!toSettings;
-  $('#view-repos').hidden = inSettings;
-  $('#view-settings').hidden = !inSettings;
-  $('#gear').textContent = inSettings ? '←' : '⚙';
-  if (inSettings) loadSettingsForm();
+const VIEW_TITLE = {repos: 'REPOS-CLONADOS', github: 'GITHUB',
+                    settings: 'CONFIGURACION'};
+function showView(name) {
+  view = name;
+  document.title = VIEW_TITLE[name] + ' — Deployer';
+  $('#view-repos').hidden = name !== 'repos';
+  $('#view-settings').hidden = name !== 'settings';
+  $('#view-gh').hidden = name !== 'github';
+  $('#gear').textContent = name === 'settings' ? '←' : '⚙';
+  if (name === 'settings') loadSettingsForm();
+  if (name === 'github') loadGh();
 }
 
 function route() {
   const p = location.pathname + location.hash;
-  showView(/settings|configuracion/i.test(p));
+  showView(/settings|configuracion/i.test(p) ? 'settings'
+        : /github/i.test(p) ? 'github' : 'repos');
 }
 
-$('#gear').addEventListener('click', () => {
-  history.pushState(null, '', inSettings ? '/repos' : '/configuracion');
+$('#home').addEventListener('click', () => {
+  history.pushState(null, '', '/repos-clonados'); route();
+});
+$('#ghbtn').addEventListener('click', () => {
+  history.pushState(null, '',
+    view === 'github' ? '/repos-clonados' : '/github');
   route();
 });
+$('#gear').addEventListener('click', () => {
+  history.pushState(null, '',
+    view === 'settings' ? '/repos-clonados' : '/configuracion');
+  route();
+});
+// ---------- vista GitHub (todos los repos de la cuenta) ----------
+let ghRepos = [];
+
+async function loadGh() {
+  const rows = $('#ghrows');
+  rows.innerHTML = '<div class="empty">cargando repos de GitHub…</div>';
+  try {
+    const [repos, act] = await Promise.all([
+      fetch('/api/github/repos').then((r) => r.json()),
+      fetch('/api/github/activity').then((r) => r.json()).catch(() => []),
+    ]);
+    if (repos.error) {
+      rows.innerHTML = `<div class="empty">${esc(repos.error)}</div>`;
+      $('#ghcnt').textContent = '';
+      return;
+    }
+    ghRepos = repos;
+    if (!OS) fetch('/api/settings').then((r) => r.json()).then((s) => {
+      OS = s.os || ''; $('#osbadge').textContent = OS;
+    }).catch(() => {});
+    // mapa repo -> {dia 'YYYY-MM-DD' -> commits} para los mini-heatmaps
+    actByRepo = {};
+    if (!act.error) for (const e of act) {
+      if (!e.repo || !e.at) continue;
+      const d = (e.at || '').slice(0, 10);
+      const m = actByRepo[e.repo] = actByRepo[e.repo] || {};
+      m[d] = (m[d] || 0) + (e.commits || (e.type === 'PushEvent' ? 1 : 0));
+    }
+    renderGh();
+  } catch (e) {
+    rows.innerHTML = `<div class="empty">${esc(String(e))}</div>`;
+  }
+}
+
+// Mini-heatmap estilo contributions: ultimas ~26 semanas. Columna=
+// semana, fila=dia. Los commits se piden lazy por fila visible
+// (/api/github/repo-activity); actByRepo (de /user/events) pre-llena.
+let actByRepo = {};
+const HM_DAYS = 182;
+const _hmCache = {};   // full_name -> {dia: n} (fetch ya hecho)
+
+// Normaliza: el valor por dia puede ser numero (de /user/events) u
+// {n, titles} (de repo-activity). -> {n, titles}
+const _hmInfo = (v) => (v && typeof v === 'object')
+  ? v : { n: v || 0, titles: [] };
+
+const _hmTitle = (key, info) => {
+  const t = info.titles && info.titles.length
+    ? '\n' + info.titles.map((x) => '• ' + x).join('\n') : '';
+  return `${key}: ${info.n} commit${info.n === 1 ? '' : 's'}${t}`;
+};
+
+function _hmPaint(el, counts) {
+  for (const cell of el.querySelectorAll('i[data-d]')) {
+    const inf = _hmInfo(counts[cell.dataset.d]);
+    cell.className = inf.n >= 6 ? 'c4' : inf.n >= 3 ? 'c3'
+                   : inf.n === 2 ? 'c2' : inf.n === 1 ? 'c1' : '';
+    cell.title = _hmTitle(cell.dataset.d, inf);
+  }
+}
+
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun',
+               'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+
+function heatmap(fullName) {
+  const m = _hmCache[fullName] || actByRepo[fullName] || {};
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const start = new Date(today);
+  start.setDate(start.getDate() - (HM_DAYS - 1));
+  start.setDate(start.getDate() - start.getDay());  // al domingo
+
+  // columnas (semanas) con labels de mes donde cae un dia 1
+  const months = [];
+  let cells = '', widx = -1, lastMo = -1;
+  for (let d = new Date(start); d <= today; widx++) {
+    let mo = -1;
+    for (let r = 0; r < 7 && d <= today; r++) {
+      const key = d.toISOString().slice(0, 10);
+      const inf = _hmInfo(m[key]);
+      const c = inf.n >= 6 ? 'c4' : inf.n >= 3 ? 'c3'
+              : inf.n === 2 ? 'c2' : inf.n === 1 ? 'c1' : '';
+      cells += `<i class="${c}" data-d="${key}"
+        title="${esc(_hmTitle(key, inf))}"></i>`;
+      if (d.getDate() === 1) mo = d.getMonth();
+      d.setDate(d.getDate() + 1);
+    }
+    // label del mes en la semana que contiene el dia 1
+    if (mo !== -1 && mo !== lastMo) months[widx] = MESES[mo];
+    else if (widx === 0) months[0] = MESES[start.getMonth()];
+    else months[widx] = '';
+    if (mo !== -1) lastMo = mo;
+  }
+  // si en las primeras 3 semanas cae un dia 1, no forzar el label del
+  // borde izquierdo: se superpone con el real.
+  if (months.slice(1, 4).some(Boolean)) months[0] = '';
+  const mlabels = months.map((t, c) => t
+    ? `<span style="left:${c * 12}px">${t}</span>` : '').join('');
+  const dlabels = [0, 1, 2, 3, 4, 5, 6].map((r) =>
+    `<span>${r === 1 ? 'lun' : r === 3 ? 'mié' : r === 5 ? 'vie' : ''}</span>`)
+    .join('');
+  return `<div class="hmwrap"><div class="hmdays">${dlabels}</div>`
+    + `<div class="hmcol"><div class="hmmonths">${mlabels}</div>`
+    + `<div class="hm" data-fn="${esc(fullName)}">${cells}</div></div></div>`;
+}
+
+// Lazy: pide los commits del repo cuando su fila entra en pantalla.
+const _hmIO = new IntersectionObserver((ents) => {
+  for (const en of ents) {
+    if (!en.isIntersecting) continue;
+    const el = en.target;
+    _hmIO.unobserve(el);
+    const fn = el.dataset.fn;
+    if (!fn || _hmCache[fn]) continue;
+    fetch(`/api/github/repo-activity?full_name=${encodeURIComponent(fn)}`)
+      .then((r) => r.json())
+      .then((days) => {
+        _hmCache[fn] = days.error ? {} : days;
+        _hmPaint(el, _hmCache[fn]);
+      }).catch(() => {});
+  }
+}, { rootMargin: '200px' });
+
+function hmObserve() {
+  document.querySelectorAll('.hm[data-fn]')
+    .forEach((el) => _hmIO.observe(el));
+}
+
+const LANG_COLORS = { Python:'#3572A5', JavaScript:'#f1e05a',
+  TypeScript:'#3178c6', HTML:'#e34c26', CSS:'#563d7c', Java:'#b07219',
+  'C++':'#f34b7d', C:'#555', 'C#':'#178600', Go:'#00ADD8', Rust:'#dea584',
+  Shell:'#89e051', Kotlin:'#A97BFF', Dart:'#00B4AB', Ruby:'#701516',
+  PHP:'#4F5D95', Swift:'#F05138', Vue:'#41b883' };
+
+const timeAgo = (iso) => {
+  const ms = Date.now() - new Date(String(iso).replace(' ', 'T'));
+  const m = ms / 60000;
+  if (m < 1) return 'recien';
+  if (m < 60) return `hace ${Math.floor(m)} min`;
+  const h = m / 60;
+  if (h < 24) return `hace ${Math.floor(h)} h`;
+  const d = h / 24;
+  if (d < 2) return 'ayer';
+  if (d < 7) return `hace ${Math.floor(d)} dias`;
+  if (d < 30) return `hace ${Math.floor(d / 7)} semanas`;
+  if (d < 365) return `hace ${Math.floor(d / 30)} meses`;
+  return `hace ${Math.floor(d / 365)} años`;
+};
+
+let ghFiltered = [];
+function renderGh() {
+  const ql = q.toLowerCase();
+  const list = ghFiltered = ghRepos.filter((r) => !ql
+    || r.full_name.toLowerCase().includes(ql)
+    || (r.description || '').toLowerCase().includes(ql));
+  $('#ghcnt').textContent =
+    `${list.length} repos en la cuenta · ${ghRepos.filter((r) => r.followed).length} seguidos`;
+  $('#ghrows').innerHTML = list.map((r, i) => `
+    <div class="ghr">
+      <div class="info">
+        <div class="nm"><a href="${esc(r.html_url)}" target="_blank"
+          rel="noopener">${esc(r.name)}</a>${r.private
+          ? '<span class="priv">Private</span>' : ''}</div>
+        ${r.description ? `<div class="desc">${esc(r.description)}</div>` : ''}
+        <div class="sub">
+          ${r.language ? `<span><span class="langdot"
+            style="background:${LANG_COLORS[r.language] || '#8b949e'}"></span>${esc(r.language)}</span>` : ''}
+          <span>${esc(r.full_name)}</span>
+          <span>Actualizado ${timeAgo(r.pushed_at)}</span>
+        </div>
+        ${heatmap(r.full_name)}
+      </div>
+      ${r.followed ? '<span class="foll">★ seguido</span>' : ''}
+      <button class="btn-mini" data-act="foll" data-i="${i}">${r.followed ? 'Dejar de seguir' : 'Seguir'}</button>
+      <button class="btn-mini" data-act="clone" data-i="${i}">${r.tracked ? 'Actualizar' : 'Clonar'}</button>
+    </div>`).join('')
+    || '<div class="empty">(sin repos)</div>';
+  hmObserve();
+}
+
+
+$('#ghrows').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const r = ghFiltered[parseInt(b.dataset.i, 10)];
+  if (!r) return;
+  b.disabled = true;
+  const act = b.dataset.act === 'foll'
+    ? (r.followed ? 'unfollow' : 'follow') : 'clone';
+  const res = await post('/api/gh-repo', { repo: r, action: act });
+  b.disabled = false;
+  if (res.ok) {
+    if (act === 'unfollow') r.followed = false;
+    else { r.followed = true; r.tracked = true; }
+    if (act === 'clone') b.textContent = 'Actualizar';
+    renderGh();
+  } else {
+    b.textContent = res.error || 'error';
+  }
+});
+$('#gh-reload').addEventListener('click', loadGh);
+
 window.addEventListener('popstate', route);
 route();
 const wurlOf = () =>
@@ -606,20 +932,107 @@ $('#s-save').addEventListener('click', async () => {
   } else { m.textContent = r.error || 'error'; m.style.color = 'var(--red)'; }
 });
 
-$('#s-envbtn').addEventListener('click', async () => {
+$('#s-envbtn').addEventListener('click', () => {
   $('#e-user').value = $('#s-user').value || '';
   $('#e-pat').value = '';
   $('#e-msg').textContent = '';
-  $('#e-cancel').textContent = 'Cancelar';
-  try {
-    const s = await (await fetch('/api/settings')).json();
-    $('#e-os').innerHTML = s.os === 'Windows'
-      ? '<b>Windows:</b> variables de usuario persistentes (setx).'
-      : `<b>${esc(s.os || 'Linux')}:</b> <code>export</code>`
-        + ' en <code>~/.profile</code>.';
-  } catch { $('#e-os').textContent =
-      'Se cargan como variables de usuario del sistema.'; }
+  $('#e-os').innerHTML = OS === 'Windows'
+    ? '<b>Windows:</b> variables de usuario persistentes (setx).'
+    : `<b>${esc(OS || 'Linux')}:</b> <code>export</code>`
+      + ' en <code>~/.profile</code>.';
   $('#envmodal').hidden = false;
+});
+
+// ---------- visor de README ----------
+const mdInline = (s) => esc(s)
+  .replace(/!\[([^\]]*)\]\([^)\s]+\)/g, '<i>img:$1</i>')
+  .replace(/`([^`]+)`/g, '<code>$1</code>')
+  .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+  .replace(/\*([^*]+)\*/g, '<i>$1</i>')
+  .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener">$1</a>');
+
+function mdToHtml(md) {
+  const out = [];
+  const lines = md.split('\n');
+  let code = null, list = false;
+  const closeList = () => { if (list) { out.push('</ul>'); list = false; } };
+  const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|')
+    .map((c) => c.trim());
+  const isSep = (l) => /^\|[\s:|-]+\|?\s*$/.test(l.trim()) &&
+                       l.includes('-');
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const line = raw.replace(/\s+$/, '');
+    if (code !== null) {
+      if (/^```/.test(line.trim())) {
+        out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>');
+        code = null;
+      } else code.push(raw);
+      continue;
+    }
+    if (/^```/.test(line.trim())) { closeList(); code = []; continue; }
+    // tabla markdown: header | sep | rows
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length
+        && isSep(lines[i + 1])) {
+      closeList();
+      const t = ['<table><thead><tr>' +
+        cells(line).map((c) => `<th>${mdInline(c)}</th>`).join('') +
+        '</tr></thead><tbody>'];
+      i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+        t.push('<tr>' + cells(lines[i])
+          .map((c) => `<td>${mdInline(c)}</td>`).join('') + '</tr>');
+        i++;
+      }
+      i--;
+      t.push('</tbody></table>');
+      out.push(t.join(''));
+      continue;
+    }
+    const hm = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (hm) {
+      closeList();
+      out.push(`<h${hm[1].length}>${mdInline(hm[2])}</h${hm[1].length}>`);
+    } else if (/^\s*[-*+]\s+/.test(line)) {
+      if (!list) { out.push('<ul>'); list = true; }
+      out.push(`<li>${mdInline(line.replace(/^\s*[-*+]\s+/, ''))}</li>`);
+    } else if (/^>\s?/.test(line)) {
+      closeList();
+      out.push(`<blockquote>${mdInline(line.replace(/^>\s?/, ''))}` +
+               '</blockquote>');
+    } else if (/^\s*$/.test(line)) {
+      closeList();
+    } else {
+      closeList();
+      out.push(`<p>${mdInline(line)}</p>`);
+    }
+  }
+  if (code) out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>');
+  closeList();
+  return out.join('\n');
+}
+
+async function openReadme(fn) {
+  $('#rm-title').textContent = fn.split('/').pop() + ' — README';
+  $('#rm-body').innerHTML = 'Cargando…';
+  $('#readmemodal').hidden = false;
+  try {
+    const r = await fetch('/api/readme?fn=' + encodeURIComponent(fn));
+    const d = await r.json();
+    $('#rm-title').textContent =
+      fn.split('/').pop() + ' — ' + (d.name || 'README');
+    $('#rm-body').innerHTML = d.ok
+      ? mdToHtml(d.text)
+      : '<span class="no">' + esc(d.error || 'sin README') + '</span>';
+  } catch (e) {
+    $('#rm-body').innerHTML = '<span class="no">error de red</span>';
+  }
+}
+$('#rm-x').addEventListener('click',
+  () => { $('#readmemodal').hidden = true; });
+$('#readmemodal').addEventListener('click', (e) => {
+  if (e.target.id === 'readmemodal') $('#readmemodal').hidden = true;
 });
 $('#e-cancel').addEventListener('click',
   () => { $('#envmodal').hidden = true; });
@@ -627,16 +1040,20 @@ $('#envmodal').addEventListener('click', (e) => {
   if (e.target.id === 'envmodal') $('#envmodal').hidden = true;
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') $('#envmodal').hidden = true;
+  if (e.key === 'Escape') {
+    $('#envmodal').hidden = true;
+    $('#readmemodal').hidden = true;
+  }
 });
 $('#e-save').addEventListener('click', async () => {
+  const m = $('#e-msg'), b = $('#e-save');
+  b.disabled = true;
+  m.textContent = 'Guardando…'; m.style.color = 'var(--grey)';
   const r = await post('/api/env',
     { user: $('#e-user').value.trim(), pat: $('#e-pat').value.trim() });
-  const m = $('#e-msg');
+  b.disabled = false;
   if (r.ok) {
-    m.textContent = 'Guardado ✓' + (r.note ? ` — ${r.note}` : '');
-    m.style.color = 'var(--green)';
-    $('#e-cancel').textContent = 'Cerrar';
+    $('#envmodal').hidden = true;
     loadSettingsForm();
   } else {
     m.textContent = r.error || 'error';

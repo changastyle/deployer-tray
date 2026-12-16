@@ -285,6 +285,46 @@ function matchRepo(repo, low) {
   return low.includes(slug) || toks.some((k) => low.includes(k));
 }
 
+function _launchSpec(d) {
+  // Como correr el repo local si no hay docker ni jar:
+  // npm start/dev (package.json), node <main>, python <entry>.
+  // Los args llevan la ruta absoluta del dir: asi listProcs() los
+  // detecta como procesos del repo (running) y stop() los mata.
+  try {
+    const pj = path.join(d, 'package.json');
+    if (fs.existsSync(pj)) {
+      const p = JSON.parse(fs.readFileSync(pj, 'utf8'));
+      const sc = (p && p.scripts) || {};
+      const name = sc.start ? 'start' : sc.dev ? 'dev' : '';
+      if (name) {
+        const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+        return { cmd: npm, args: ['--prefix', d, 'run', name],
+                 label: `npm run ${name}` };
+      }
+      const mains = [p.main, 'index.js', 'server.js', 'app.js',
+                     'main.js'].filter(Boolean);
+      const main = mains.find((f) => fs.existsSync(path.join(d, f)));
+      if (main) return { cmd: process.execPath, args: [path.join(d, main)],
+                         label: `node ${main}` };
+    }
+    if (fs.existsSync(path.join(d, '__main__.py'))) {
+      return { cmd: 'python', args: [d], label: 'python __main__.py' };
+    }
+    for (const f of ['main.py', 'app.py', 'run.py', 'deployer.py',
+                     'start.py']) {
+      if (fs.existsSync(path.join(d, f))) {
+        return { cmd: 'python', args: [path.join(d, f)],
+                 label: `python ${f}` };
+      }
+    }
+    if (fs.existsSync(path.join(d, 'manage.py'))) {
+      return { cmd: 'python', args: [path.join(d, 'manage.py'),
+               'runserver'], label: 'python manage.py runserver' };
+    }
+  } catch { /* noop */ }
+  return null;
+}
+
 // ---------------- snapshot ----------------
 
 function _repoItem(r, d, exists, prog, lasts, procs,
@@ -336,6 +376,16 @@ function _repoItem(r, d, exists, prog, lasts, procs,
     .filter(([, args]) => args.includes(dstr) && !_isOpener(args))
     .map(([pid]) => pid);
   const running = runHits.length > 0 || procHits.length > 0;
+  const launch = exists ? _launchSpec(d) : null;
+  let readme = null;
+  try {
+    if (exists) {
+      // solo archivos: un dir llamado README/ romperia la lectura.
+      readme = fs.readdirSync(d, { withFileTypes: true })
+        .find((e) => e.isFile() && /^readme(\.[a-z]+)?$/i.test(e.name))
+        ?.name || null;
+    }
+  } catch { /* noop */ }
   const runKind = runHits.length ? 'running'
     : procHits.length ? (jars.length ? 'jar_proc' : 'proc')
     : stopped.length ? 'stopped'
@@ -360,9 +410,12 @@ function _repoItem(r, d, exists, prog, lasts, procs,
     sum_size: sumSize, min_ago: minAgo, min_created: minCreated,
     n_ports: nPorts, run_state: runState,
     procs: procHits,
+    launch: launch ? launch.label : null,
+    readme,
     can_play: runHits.length === 0 && (
       stopped.length > 0 || hasCompose ||
-      (jars.length > 0 && procHits.length === 0)),
+      (jars.length > 0 && procHits.length === 0) ||
+      (!!launch && procHits.length === 0)),
     pend: PENDING[r.full_name],
     error: _err(r.full_name),
     cloning: _CLONING.has(r.full_name),
@@ -546,6 +599,41 @@ function _precreateBindSources(f, d) {
   }
 }
 
+function _ensureEnvFiles(f, d) {
+  // env_file: que falta -> crearlo (sembrado desde su .example si hay)
+  // para que compose no aborte; el usuario completa los valores despues.
+  let txt;
+  try {
+    txt = fs.readFileSync(f, 'utf-8');
+  } catch {
+    return;
+  }
+  const names = new Set();
+  for (const m of txt.matchAll(/env_file:\s*([^\n]*)/g)) {
+    // inline: "env_file: .env  # comentario" o "[a.env, b.env]"
+    for (let n of m[1].replace(/[\[\]",']/g, ' ').split(/\s+/)) {
+      if (!n || n.startsWith('#')) break;
+      if (n.includes('.') || n.includes('/')) names.add(n);
+    }
+  }
+  for (const m of txt.matchAll(/env_file:\s*\n((?:\s*-\s*[^\n]+\n?)+)/g)) {
+    // lista:  env_file:\n  - a.env\n  - b.env
+    for (const it of m[1].matchAll(/-\s*["']?([^\s"']+)/g)) names.add(it[1]);
+  }
+  const root = path.resolve(d) + path.sep;
+  for (const n of names) {
+    const p = path.resolve(d, n);
+    if (!p.startsWith(root) || fs.existsSync(p)) continue;
+    try {
+      const ex = [p + '.example', p + '.sample',
+                  path.join(path.dirname(p), '.env.example')]
+        .find((x) => fs.existsSync(x));
+      fs.writeFileSync(p, ex ? fs.readFileSync(ex)
+        : '# creado por deployer - completar valores\n');
+    } catch { /* noop */ }
+  }
+}
+
 export function play(fullName) {
   // Arranca el contenedor parado del repo, o su .jar con java.
   _pend(fullName, 'iniciando…');
@@ -577,6 +665,7 @@ export function play(fullName) {
         const f = path.join(d, fname);
         if (!fs.existsSync(f)) continue;
         _precreateBindSources(f, d);
+        _ensureEnvFiles(f, d);
         for (const cmd of [['docker', 'compose'], ['docker-compose']]) {
           try {
             let r = await runAsync(cmd[0],
@@ -614,6 +703,12 @@ export function play(fullName) {
                         { cwd: d, detached: true, stdio: 'ignore' });
         p.unref();
         return;
+      }
+      const spec = _launchSpec(d);
+      if (spec) {
+        const p = spawn(spec.cmd, spec.args,
+                        { cwd: d, detached: true, stdio: 'ignore' });
+        p.unref();
       }
     } catch { /* noop */ } finally {
       _unpend(fullName);

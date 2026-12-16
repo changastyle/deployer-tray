@@ -1,5 +1,5 @@
 // Cliente minimo de la API REST de GitHub (port de github_client.py).
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -8,6 +8,25 @@ import { pipeline } from 'node:stream/promises';
 import * as config from './config.js';
 
 const API = 'https://api.github.com';
+
+// Ejecuta un comando sin bloquear el event loop.
+// -> [error|null, stdout+stderr]
+function run(cmd, args, timeoutMs = 60000) {
+  return new Promise((resolve) => {
+    const p = spawn(cmd, args, { windowsHide: true });
+    let out = '', killed = false;
+    const timer = setTimeout(() => { killed = true; p.kill('SIGKILL'); },
+                             timeoutMs);
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { out += d; });
+    p.on('error', (e) => { clearTimeout(timer); resolve([String(e), out]); });
+    p.on('close', (code) => {
+      clearTimeout(timer);
+      resolve([killed ? `timeout ${timeoutMs}ms`
+                      : (code === 0 ? null : `exit ${code}`), out]);
+    });
+  });
+}
 
 export class GitHubClient {
   constructor(token = config.TOKEN) {
@@ -41,6 +60,27 @@ export class GitHubClient {
       repos.push(...batch);
     }
     return repos;
+  }
+
+  // Eventos recientes del usuario (para la vista "actividad"): Push,
+  // Create, PRs, issues... ~90 dias que da la API.
+  async listEvents(username) {
+    const evs = await this._get(`/users/${username}/events`, {
+      per_page: 100,
+    }) || [];
+    return evs.map((e) => ({
+      type: e.type,
+      repo: e.repo && e.repo.name,
+      at: e.created_at,
+      commits: (e.payload && (e.payload.size
+        || (e.payload.commits || []).length)) || 0,
+      action: e.payload && e.payload.action,
+      ref: e.payload && e.payload.ref,
+      title: e.payload && e.payload.pull_request
+        ? e.payload.pull_request.title
+        : (e.payload && e.payload.issue
+          ? e.payload.issue.title : null),
+    }));
   }
 
   // ---------- releases ----------
@@ -101,12 +141,12 @@ export class GitHubClient {
     if (onProgress) onProgress(95, 'extrayendo');
     const out = path.join(destDir, fullName.split('/').pop());
     fs.mkdirSync(out, { recursive: true });
-    const t = spawnSync('tar', ['-xzf', zpath, '-C', out],
-                        { encoding: 'utf-8', timeout: 120000 });
+    // tar async: spawnSync aca congelaba el event loop y toda la web
+    // quedaba colgada mientras duraba la extraccion.
+    const [tErr, tOut] = await run('tar',
+      ['-xzf', zpath, '-C', out], 120000);
     fs.rmSync(zpath, { force: true });
-    if (t.status !== 0) {
-      throw new Error(`tar fallo: ${(t.stderr || t.stdout || '').trim()}`);
-    }
+    if (tErr) throw new Error(`tar fallo: ${tErr} ${tOut}`.trim());
     if (onProgress) onProgress(100, 'listo');
     return out;
   }
