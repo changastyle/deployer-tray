@@ -610,6 +610,7 @@ $('#s-envbtn').addEventListener('click', async () => {
   $('#e-user').value = $('#s-user').value || '';
   $('#e-pat').value = '';
   $('#e-msg').textContent = '';
+  $('#e-cancel').textContent = 'Cancelar';
   try {
     const s = await (await fetch('/api/settings')).json();
     $('#e-os').innerHTML = s.os === 'Windows'
@@ -625,6 +626,9 @@ $('#e-cancel').addEventListener('click',
 $('#envmodal').addEventListener('click', (e) => {
   if (e.target.id === 'envmodal') $('#envmodal').hidden = true;
 });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') $('#envmodal').hidden = true;
+});
 $('#e-save').addEventListener('click', async () => {
   const r = await post('/api/env',
     { user: $('#e-user').value.trim(), pat: $('#e-pat').value.trim() });
@@ -632,6 +636,7 @@ $('#e-save').addEventListener('click', async () => {
   if (r.ok) {
     m.textContent = 'Guardado ✓' + (r.note ? ` — ${r.note}` : '');
     m.style.color = 'var(--green)';
+    $('#e-cancel').textContent = 'Cerrar';
     loadSettingsForm();
   } else {
     m.textContent = r.error || 'error';
