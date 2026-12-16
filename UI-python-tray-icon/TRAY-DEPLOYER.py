@@ -21,12 +21,17 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent          # UI-python-tray-icon/
-# El servicio es la carpeta hermana (misma raiz del repo).
-NODE_SERVER = (ROOT.parent / "servicio-web-en-node" / "server.js")
+# El servicio es la carpeta hermana (misma raiz del repo). Frozen
+# (PyInstaller/AppImage): el dir completo viaja en _MEIPASS via --add-data.
+_FROZEN = getattr(sys, "frozen", False)
+_BASE = Path(sys._MEIPASS) if _FROZEN else ROOT.parent
+NODE_SERVER = _BASE / "servicio-web-en-node" / "server.js"
 
 # Datos compartidos con el servicio Node: misma listener.db /
-# REPOS-CLONADOS / log.
-os.environ.setdefault("GH_DATA_DIR", str(NODE_SERVER.parent))
+# REPOS-CLONADOS / log. Frozen: junto al .exe (AppRun del AppImage ya
+# exporta GH_DATA_DIR a ~/.local/share/deployer).
+_DATA = Path(sys.executable).resolve().parent if _FROZEN else NODE_SERVER.parent
+os.environ.setdefault("GH_DATA_DIR", str(_DATA))
 
 
 def _detect_display() -> bool:

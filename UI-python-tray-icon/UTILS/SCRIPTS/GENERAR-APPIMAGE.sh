@@ -17,9 +17,12 @@
 # ============================================================================
 set -euo pipefail
 
-# El .sh esta en CI-CD-LOCAL/ pero los archivos del proyecto estan arriba:
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# El .sh esta en UI-python-tray-icon/UTILS/SCRIPTS/:
+#   APP_ROOT = UI-python-tray-icon (tray, requirements, UTILS/)
+#   ROOT     = raiz del repo (VERSION, OUT/, servicio-web-en-node/)
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP_ROOT="$(cd "$SELF_DIR/../.." && pwd)"
+ROOT="$(cd "$SELF_DIR/../../.." && pwd)"
 OUT="$ROOT/OUT"
 DIST="$SELF_DIR/dist"
 WORK="$SELF_DIR/build"
@@ -87,7 +90,7 @@ sleep 1
 
 rm -rf "$APPDIR"
 rm -f  "$OUT"/Deployer-*.AppImage
-rm -f  "$DIST/Deployer" "$DIST/Deployer-service"
+rm -f  "$DIST/Deployer"
 
 echo "     - Limpieza completada."
 
@@ -99,36 +102,23 @@ echo "[4/6] Instalando dependencias y compilando con PyInstaller..."
 
 # python-xlib: backend de pystray usable en frozen (gi/AppIndicator son libs
 # de sistema y PyInstaller no las empaqueta; _xorg es Python puro).
-"$PY" -m pip install --quiet -r "$ROOT/requirements.txt" pyinstaller python-xlib
+"$PY" -m pip install --quiet -r "$APP_ROOT/requirements.txt" pyinstaller python-xlib
 
-# -p ROOT: resuelve 'UTILS.service' / 'UTILS.ghrepo.*'  (imports de la tray)
-# -p ROOT/UTILS: resuelve 'ghrepo.*' plano (imports de service.py)
-# --add-data: DATABASE.sql va dentro del bundle; config.py lo lee de _MEIPASS.
-#             web-manager-deployer.py (web :4848) tiene guiones en el nombre:
-#             no es un modulo estatico y PyInstaller no lo empaqueta -> va
-#             como data en _MEIPASS/UTILS/ y core.start_web() lo carga por
-#             file location; index.html lo lee de _MEIPASS/WEB/.
+# -p APP_ROOT: resuelve 'UTILS.ghrepo.*' (imports de la tray)
+# -p APP_ROOT/UTILS: resuelve 'ghrepo.*' plano
+# --add-data: el servicio Node COMPLETO va embebido en _MEIPASS/
+#   servicio-web-en-node (server.js + WEB/index.html + DATABASE.sql +
+#   utils/): la tray frozen lo localiza via sys._MEIPASS y lo corre con
+#   el `node` del host (Node 22+ requerido en la maquina destino).
 # --hidden-import: pystray elige backend por importlib (PyInstaller no lo ve).
-echo "     - Deployer (tray)..."
+echo "     - Deployer (tray + servicio Node embebido)..."
 "$PY" -m PyInstaller --noconfirm --clean --onefile \
     --name Deployer \
     --distpath "$DIST" --workpath "$WORK" --specpath "$SELF_DIR" \
-    -p "$ROOT" -p "$ROOT/UTILS" \
-    --add-data "$ROOT/DATABASE/DATABASE.sql:DATABASE" \
-    --add-data "$ROOT/UTILS/web-manager-deployer.py:UTILS" \
-    --add-data "$ROOT/WEB/index.html:WEB" \
+    -p "$APP_ROOT" -p "$APP_ROOT/UTILS" \
+    --add-data "$ROOT/servicio-web-en-node:servicio-web-en-node" \
     --hidden-import=pystray._xorg \
-    "$ROOT/deployer.py"
-
-echo "     - Deployer-service (daemon)..."
-"$PY" -m PyInstaller --noconfirm --clean --onefile \
-    --name Deployer-service \
-    --distpath "$DIST" --workpath "$WORK" --specpath "$SELF_DIR" \
-    -p "$ROOT/UTILS" \
-    --add-data "$ROOT/DATABASE/DATABASE.sql:DATABASE" \
-    --add-data "$ROOT/UTILS/web-manager-deployer.py:UTILS" \
-    --add-data "$ROOT/WEB/index.html:WEB" \
-    "$ROOT/UTILS/service.py"
+    "$APP_ROOT/TRAY-DEPLOYER.py"
 
 echo
 echo "      Compilacion exitosa!"
@@ -140,13 +130,13 @@ echo
 echo "[5/6] Armando AppDir y generando AppImage..."
 
 mkdir -p "$APPDIR/usr/bin" "$TOOLS"
-cp "$DIST/Deployer"         "$APPDIR/usr/bin/"
-cp "$DIST/Deployer-service" "$APPDIR/usr/bin/"
+cp "$DIST/Deployer" "$APPDIR/usr/bin/"
 
 # Icono: el mismo que dibuja la tray (estrella amarilla sobre circulo oscuro).
-# PYSTRAY_BACKEND=dummy: importar deployer no exige display X (build headless/CI).
-( cd "$ROOT" && PYSTRAY_BACKEND=dummy "$PY" -c \
-    "import deployer; deployer.make_image().resize((256,256)).save('$APPDIR/deployer.png')" )
+# PYSTRAY_BACKEND=dummy: importar el modulo no exige display X (headless/CI).
+# TRAY-DEPLOYER.py tiene guiones: se carga por runpy, no por import.
+( cd "$APP_ROOT" && PYSTRAY_BACKEND=dummy "$PY" -c \
+    "import runpy; runpy.run_path('TRAY-DEPLOYER.py')['make_image']().resize((256,256)).save('$APPDIR/deployer.png')" )
 
 # AppRun: el mount de la AppImage es read-only -> los datos van a
 # XDG_DATA_HOME; con display levanta el servicio en bg y la tray,
@@ -168,16 +158,15 @@ if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
         break
     done
 fi
-# Headless (server sin X/Wayland) o --service: solo el daemon + web :4848,
+# Headless (server sin X/Wayland) o --service: el propio binario hace
+# `exec node _MEIPASS/servicio-web-en-node/server.js` (daemon + web :4848);
 # la tray no puede correr sin display.
 SERVICE_ONLY=0
 [ "${1:-}" = "--service" ] && { SERVICE_ONLY=1; shift; }
 if [ "$SERVICE_ONLY" = "1" ] || \
    { [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }; then
-    exec "$HERE/usr/bin/Deployer-service" "$@"
+    exec "$HERE/usr/bin/Deployer" --service "$@"
 fi
-pgrep -f Deployer-service >/dev/null 2>&1 || \
-    "$HERE/usr/bin/Deployer-service" >/dev/null 2>&1 &
 exec "$HERE/usr/bin/Deployer" "$@"
 APPRUN
 chmod +x "$APPDIR/AppRun"
@@ -193,7 +182,7 @@ Categories=Development;Utility;
 Terminal=false
 DESKTOP
 
-# appimagetool: del PATH o bajado a CI-CD-LOCAL/tools/:
+# appimagetool: del PATH o bajado a UTILS/SCRIPTS/tools/:
 if ! command -v appimagetool >/dev/null 2>&1 && [ ! -x "$APPIMAGETOOL" ]; then
     echo "     - Descargando appimagetool ($ARCH)..."
     URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$ARCH.AppImage"

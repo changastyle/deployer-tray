@@ -18,8 +18,8 @@ BASE_DIR = (Path(os.environ["GH_DATA_DIR"]) if os.environ.get("GH_DATA_DIR")
             else Path(sys.executable).resolve().parent if _FROZEN
             else Path(__file__).resolve().parents[2])
 DB_DIR = BASE_DIR / "DATABASE"
-DB_SCHEMA = (Path(sys._MEIPASS) / "DATABASE" / "DATABASE.sql" if _FROZEN
-             else DB_DIR / "DATABASE.sql")
+DB_SCHEMA = (Path(sys._MEIPASS) / "servicio-web-en-node" / "DATABASE"
+             / "DATABASE.sql" if _FROZEN else DB_DIR / "DATABASE.sql")
 DB_PATH = DB_DIR / "listener.db"
 # Un nivel arriba del dir de datos: DEPLOYER/REPOS-CLONADOS/<name>.
 DOWNLOADS_DIR = BASE_DIR.parent / "REPOS-CLONADOS"

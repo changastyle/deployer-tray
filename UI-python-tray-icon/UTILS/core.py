@@ -522,7 +522,9 @@ def stop_service() -> None:
 
 # core.py vive en UI-python-tray-icon/UTILS/; el servicio es la carpeta
 # hermana de la UI (raiz del repo /servicio-web-en-node/server.js).
-_SERVER_JS = (Path(__file__).resolve().parents[2]
+# Frozen: viaja dentro de _MEIPASS via --add-data.
+_SERVER_JS = (Path(getattr(sys, "_MEIPASS",
+                           Path(__file__).resolve().parents[2]))
               / "servicio-web-en-node" / "server.js")
 _SVC_RX = re.compile(r"servicio-web-en-node[\\/]server\.js")
 

@@ -22,11 +22,11 @@ REPOS-CLONADOS/
 
 # Artefactos de build (se compilan en la nube; nada de binarios en git)
 OUT/
-CI-CD-LOCAL/build/
-CI-CD-LOCAL/dist/
-CI-CD-LOCAL/tools/
-CI-CD-LOCAL/*.AppDir/
-CI-CD-LOCAL/*.spec
+UI-python-tray-icon/UTILS/SCRIPTS/build/
+UI-python-tray-icon/UTILS/SCRIPTS/dist/
+UI-python-tray-icon/UTILS/SCRIPTS/tools/
+UI-python-tray-icon/UTILS/SCRIPTS/*.AppDir/
+UI-python-tray-icon/UTILS/SCRIPTS/*.spec
 
 # Artefactos de prueba/desarrollo (no son del repo)
 .playwright-mcp/

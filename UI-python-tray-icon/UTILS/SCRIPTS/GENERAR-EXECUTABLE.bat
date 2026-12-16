@@ -7,7 +7,7 @@ REM  GENERAR-EXECUTABLE.BAT
 REM  Build completo de Deployer (Windows):
 REM    pip install (requirements + pyinstaller) + PyInstaller ->
 REM    OUT\Deployer.exe (tray, sin consola) y
-REM    OUT\Deployer-service.exe (daemon, consola).
+REM    (la tray lleva el servicio Node embebido; requiere node 22+ en el host)
 REM
 REM  VERSIONES Y FECHA:
 REM    - La version se lee del archivo VERSION en la raiz del proyecto.
@@ -16,8 +16,11 @@ REM    - Uso: GENERAR-EXECUTABLE.bat [nueva_version]
 REM      Si se pasa una version (ej: 1.1.0) se actualiza VERSION antes de compilar.
 REM ============================================================================
 
-REM El .bat esta en CI-CD-LOCAL\ pero los archivos del proyecto estan arriba:
-set "ROOT=%~dp0.."
+REM El .bat esta en UI-python-tray-icon\UTILS\SCRIPTS\:
+REM   APP_ROOT = UI-python-tray-icon (tray, requirements, UTILS\)
+REM   ROOT     = raiz del repo (VERSION, OUT\, servicio-web-en-node\)
+set "APP_ROOT=%~dp0..\.."
+set "ROOT=%~dp0..\..\.."
 set "OUT=%ROOT%\OUT"
 set "DIST=%~dp0dist"
 set "WORK=%~dp0build"
@@ -83,19 +86,14 @@ echo.
 echo [3/6] Cerrando instancias previas...
 
 taskkill /F /IM Deployer.exe >nul 2>&1
-taskkill /F /IM Deployer-service.exe >nul 2>&1
 
 timeout /t 2 /nobreak >nul 2>&1
 
-REM Forzar borrado de los exe si siguen ahi (en dist y en out):
+REM Forzar borrado del exe si sigue ahi (en dist y en out):
 if exist "%DIST%\Deployer.exe" del /F /Q "%DIST%\Deployer.exe" >nul 2>&1
-if exist "%DIST%\Deployer-service.exe" del /F /Q "%DIST%\Deployer-service.exe" >nul 2>&1
 if exist "%OUT%\Deployer.exe" del /F /Q "%OUT%\Deployer.exe" >nul 2>&1
-if exist "%OUT%\Deployer-service.exe" del /F /Q "%OUT%\Deployer-service.exe" >nul 2>&1
 if exist "%DIST%\Deployer.exe" goto :NO_BORRAR
-if exist "%DIST%\Deployer-service.exe" goto :NO_BORRAR
 if exist "%OUT%\Deployer.exe" goto :NO_BORRAR
-if exist "%OUT%\Deployer-service.exe" goto :NO_BORRAR
 
 echo      - Limpieza completada.
 echo.
@@ -115,24 +113,19 @@ echo.
 echo [4/6] Instalando dependencias y compilando con PyInstaller...
 pushd "%~dp0"
 
-python -m pip install --quiet -r "%ROOT%\requirements.txt" pyinstaller
+python -m pip install --quiet -r "%APP_ROOT%\requirements.txt" pyinstaller
 if errorlevel 1 goto :ERROR_PYI
 
-REM -p ROOT: resuelve 'UTILS.service' / 'UTILS.ghrepo.*'  (imports de la tray)
-REM -p ROOT\UTILS: resuelve 'ghrepo.*' plano (imports de service.py)
-REM --add-data: database.sql va dentro del bundle; config.py lo lee de _MEIPASS
-REM             y persiste listener.db junto al .exe en OUT\DATABASE\.
-REM             web-manager-deployer.py (web :4848) tiene guiones: no es un
-REM             modulo estatico -> va como data en _MEIPASS\UTILS\ y
-REM             core.start_web() lo carga por file location; index.html
-REM             lo lee de _MEIPASS\WEB\.
+REM -p APP_ROOT: resuelve 'UTILS.ghrepo.*' (imports de la tray)
+REM -p APP_ROOT\UTILS: resuelve 'ghrepo.*' plano
+REM --add-data: el servicio Node COMPLETO va embebido en _MEIPASS\
+REM             servicio-web-en-node (server.js + WEB\index.html +
+REM             DATABASE.sql + utils\): la tray frozen lo localiza via
+REM             sys._MEIPASS y lo corre con el `node` del host (Node 22+
+REM             requerido en la maquina destino).
 REM --hidden-import: pystray elige backend por importlib (PyInstaller no lo ve).
-echo      - Deployer.exe (tray)...
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name Deployer --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" -p "%ROOT%" -p "%ROOT%\UTILS" --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" --add-data "%ROOT%\UTILS\web-manager-deployer.py;UTILS" --add-data "%ROOT%\WEB\index.html;WEB" --hidden-import=pystray._win32 "%ROOT%\deployer.py"
-if errorlevel 1 goto :ERROR_PYI
-
-echo      - Deployer-service.exe (daemon)...
-python -m PyInstaller --noconfirm --clean --onefile --console --name Deployer-service --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" -p "%ROOT%\UTILS" --add-data "%ROOT%\DATABASE\DATABASE.sql;DATABASE" --add-data "%ROOT%\UTILS\web-manager-deployer.py;UTILS" --add-data "%ROOT%\WEB\index.html;WEB" "%ROOT%\UTILS\service.py"
+echo      - Deployer.exe (tray + servicio Node embebido)...
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name Deployer --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" -p "%APP_ROOT%" -p "%APP_ROOT%\UTILS" --add-data "%ROOT%\servicio-web-en-node;servicio-web-en-node" --hidden-import=pystray._win32 "%APP_ROOT%\TRAY-DEPLOYER.py"
 if errorlevel 1 goto :ERROR_PYI
 
 popd
@@ -149,22 +142,18 @@ if not exist "%OUT%" mkdir "%OUT%"
 
 copy /Y "%DIST%\Deployer.exe" "%OUT%\" >nul
 if errorlevel 1 goto :ERROR_COPIA
-copy /Y "%DIST%\Deployer-service.exe" "%OUT%\" >nul
-if errorlevel 1 goto :ERROR_COPIA
 copy /Y "%ROOT%\VERSION" "%OUT%\VERSION.txt" >nul
 if errorlevel 1 goto :ERROR_COPIA
 
-echo      - OUT\Deployer.exe          (tray)
-echo      - OUT\Deployer-service.exe  (daemon de sync)
+echo      - OUT\Deployer.exe  (tray + servicio Node embebido)
 echo      - OUT\VERSION.txt
 echo.
 
 REM ---------------------------------------------------------------------------
-REM 6 - VERIFICAR QUE QUEDARON LOS EXE EN OUT\:
+REM 6 - VERIFICAR QUE QUEDO EL EXE EN OUT\:
 REM ---------------------------------------------------------------------------
 echo [6/6] Verificando OUT\...
 if not exist "%OUT%\Deployer.exe" goto :ERROR_COPIA
-if not exist "%OUT%\Deployer-service.exe" goto :ERROR_COPIA
 
 echo.
 echo ============================================================
@@ -175,12 +164,10 @@ echo   Version:  !VERSION!
 echo   Fecha:    !FECHA!
 echo.
 echo   Para ejecutar:
-echo     OUT\Deployer-service.exe   (daemon: sync + descargas)
-echo     OUT\Deployer.exe           (tray icon)
+echo     OUT\Deployer.exe   (tray icon; lanza node server.js embebido)
 echo.
-echo   IMPORTANTE: los datos persisten junto al exe:
-echo     OUT\DATABASE\listener.db  y  OUT\CLONES\
-echo   El schema SQL va empaquetado dentro de cada exe.
+echo   IMPORTANTE: requiere Node 22+ en el PATH. Los datos persisten
+echo   junto al exe: DATABASE\listener.db y REPOS-CLONADOS\ un nivel arriba.
 echo.
 if not defined CI pause
 exit /b 0
@@ -199,7 +186,7 @@ exit /b 1
 echo.
 echo ============================================
 echo   ERROR: no se pudieron copiar los artefactos a OUT\
-echo   Revisa que CI-CD-LOCAL\dist\ tenga los exe.
+echo   Revisa que UTILS\SCRIPTS\dist\ tenga el exe.
 echo ============================================
 if not defined CI pause
 exit /b 1

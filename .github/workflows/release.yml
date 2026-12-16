@@ -1,10 +1,15 @@
 # ============================================================================
 #  release.yml
-#  Compila EN LA NUBE los mismos builds que CI-CD-LOCAL hace local:
-#    - Push a main/master: build Linux + Windows -> Release con artifacts
-#    - Pull request a main/master: solo compila (check, sin release)
+#  Compila EN LA NUBE los mismos builds que se hacen local:
+#    - Push a main/master: check + build Linux (AppImage) + Windows (exe)
+#      -> Release con los artifacts
+#    - Pull request a main/master: solo check + compila (sin release)
 #  Los binarios NUNCA se commitean (OUT/ esta en .gitignore): viajan como
 #  artifacts del workflow y de ahi al Release.
+#
+#  Arquitectura del producto: tray Python (PyInstaller onefile) con el
+#  servicio Node EMBEBIDO (_MEIPASS/servicio-web-en-node). El binario
+#  requiere `node` (22+, por node:sqlite) en el PATH de la maquina destino.
 # ============================================================================
 
 name: Build & Release
@@ -25,9 +30,38 @@ permissions:
 
 jobs:
   # ---------------------------------------------------------------------------
+  #  CHECK: syntax de todo el codigo (rapido; corre en PRs y antes de buildear)
+  # ---------------------------------------------------------------------------
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: node --check de todos los .js del servicio
+        run: |
+          set -e
+          find servicio-web-en-node -name '*.js' -not -path '*/CLONES/*' \
+            | while read -r f; do node --check "$f"; done
+
+      - name: py_compile de todo el Python
+        run: python -m compileall -q TRAY-DEPLOYER.py UI-python-tray-icon
+
+  # ---------------------------------------------------------------------------
   #  LINUX: corre el mismo GENERAR-APPIMAGE.sh que el build local
   # ---------------------------------------------------------------------------
   build-linux:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -49,7 +83,7 @@ jobs:
         run: python3 -m venv --system-site-packages .venv
 
       - name: Build AppImage (GENERAR-APPIMAGE.sh)
-        run: bash CI-CD-LOCAL/GENERAR-APPIMAGE.sh
+        run: bash UI-python-tray-icon/UTILS/SCRIPTS/GENERAR-APPIMAGE.sh
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4
@@ -63,6 +97,7 @@ jobs:
   #  en CI). PyInstaller no cross-compila -> necesita runner Windows.
   # ---------------------------------------------------------------------------
   build-windows:
+    needs: check
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -73,8 +108,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build exes (GENERAR-EXECUTABLE.bat)
-        run: CI-CD-LOCAL\GENERAR-EXECUTABLE.bat
+      - name: Build exe (GENERAR-EXECUTABLE.bat)
+        run: UI-python-tray-icon\UTILS\SCRIPTS\GENERAR-EXECUTABLE.bat
         shell: cmd
 
       - name: Upload exe artifacts
@@ -86,6 +121,8 @@ jobs:
 
   # ---------------------------------------------------------------------------
   #  RELEASE: solo en push (no en PRs). Version de VERSION + fecha + run.
+  #  Ademas de los binarios, adjunta un zip del repo listo para correr
+  #  desde fuente (python + node en el host).
   # ---------------------------------------------------------------------------
   release:
     if: github.event_name == 'push'
@@ -110,6 +147,18 @@ jobs:
           echo "Artefactos para el release:"
           ls -lh rel/
 
+      - name: Package source zip
+        run: |
+          mkdir -p pkg/deployer
+          cp -r servicio-web-en-node UI-python-tray-icon TRAY-DEPLOYER.py \
+            VERSION README.md pkg/deployer/
+          find pkg -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
+          rm -f pkg/deployer/servicio-web-en-node/DATABASE/*.db* \
+                pkg/deployer/servicio-web-en-node/listener.*
+          (cd pkg && zip -qr \
+            "../rel/deployer-${{ steps.meta.outputs.version }}-src.zip" deployer)
+          ls -lh rel/
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
@@ -118,41 +167,36 @@ jobs:
           body: |
             ## Deployer v${{ steps.meta.outputs.version }} - Build ${{ steps.meta.outputs.date }}
 
-            Servicio + tray icon para seguir repositorios de GitHub y
-            descargar automaticamente sus artifacts (releases, imagenes
-            GHCR, clones) cuando cambian. UI GTK con tabla de repos y
-            contenedores Docker, configuracion de token, auto-start de
-            Docker por repo y arranque automatico con el sistema.
+            Tray icon + servicio Node para seguir los repos de tu cuenta de
+            GitHub: vista de repos clonados con play/stop (docker, compose,
+            npm, python, jar), heatmaps de commits por repo, visor de README,
+            y web UI en `http://localhost:4848`.
 
             ### Descarga
-            - **Deployer-*.AppImage** — paquete autocontenido para
-              Linux x86_64 (tray + daemon adentro del mismo binario)
-            - **Deployer.exe + Deployer-service.exe** — Windows x64:
-              el exe de la tray y el daemon de sync (descargar **ambos**
-              en la misma carpeta, sin instalacion)
+            - **Deployer-*.AppImage** — Linux x86_64: tray + servicio Node
+              embebido en un solo binario
+            - **Deployer.exe** — Windows x64: lo mismo en un exe unico
+              (sin instalacion; SmartScreen -> More info -> Run anyway,
+              el exe no esta firmado)
+            - **deployer-*-src.zip** — el repo listo para correr desde
+              fuente: `python TRAY-DEPLOYER.py` (o `node
+              servicio-web-en-node/server.js` para modo daemon)
 
-            ### Como usar — Linux
-            1. Descargar el `.AppImage`, darle permisos de ejecucion
-               (`chmod +x`) y ejecutarlo con doble clic
-            2. En distros sin FUSE 2 (Ubuntu 22.04+): ejecutar con
-               `--appimage-extract-and-run`
-            3. Los datos persisten en `~/.local/share/deployer`
-               (DATABASE + CLONES)
+            ### Requisitos
+            - **Node 22+** en el PATH (el servicio usa `node:sqlite`) —
+              aplica a binarios y a fuente
+            - Solo desde fuente: **Python 3.10+** + `pip install -r
+              UI-python-tray-icon/requirements.txt` para la tray
 
-            ### Como usar — Windows
-            1. Descargar `Deployer.exe` y `Deployer-service.exe` en la
-               misma carpeta
-            2. Ejecutar primero `Deployer-service.exe` (daemon de sync)
-               y despues `Deployer.exe` (tray icon)
-            3. Si SmartScreen lo bloquea: More info -> Run anyway
-               (los exe no estan firmados)
-            4. Los datos persisten junto al exe: `DATABASE\listener.db`
-               y `CLONES\`
+            ### Datos
+            - Linux: `~/.local/share/deployer` (listener.db + log) y
+              `REPOS-CLONADOS/` a su lado para los clones
+            - Windows: junto al exe (`DATABASE\` y `REPOS-CLONADOS\`)
 
             ### Configuracion inicial
-            - Abrir Configuracion desde la tray y guardar: usuario de
-              GitHub, token (PAT con scope `repo`/`read:packages`),
-              intervalo de polling y carpeta de descarga (CLONES)
+            - Abrir `http://localhost:4848/configuracion` y guardar:
+              usuario de GitHub, token (PAT scope `repo`), intervalo de
+              polling y carpeta de descarga (REPOS-CLONADOS)
           files: rel/*
           draft: false
           prerelease: false
