@@ -9,7 +9,8 @@ Sin display (server headless): este proceso SE REEMPLAZA por
 `node server.js` en foreground (apto para systemd). El modo se puede
 forzar con --service aunque haya display.
 
-Corre como proceso propio:  python3 TRAY-DEPLOYER.py  [--service]
+Corre como proceso propio:  python3 TRAY-DEPLOYER-REAL.py  [--service]
+(o via el shim TRAY-DEPLOYER-WRAPPER.py en la raiz del repo)
 """
 import glob
 import os
@@ -83,7 +84,7 @@ _MAIN = {"win": None, "nb": None}   # ventana principal + notebook
 
 COLOR_OK = "#ffffff"      # cohete blanco: todo en orden
 COLOR_FALLO = "#e74c3c"   # cohete rojo: la ultima descarga fallo
-COLOR_OFF = "#1a1a1a"     # cohete negro: el servicio esta detenido
+COLOR_OFF = "#e74c3c"     # cohete rojo: el servicio esta detenido
 
 
 def make_image(color: str = COLOR_OK) -> Image.Image:
@@ -1248,12 +1249,15 @@ def notify_watcher(icon) -> None:
 
 
 def _otra_instancia() -> bool:
-    """True si ya hay otro python ejecutando TRAY-DEPLOYER.py."""
+    """True si ya hay otro python ejecutando la tray. El cmdline puede
+    terminar en -real.py (directo) o -wrapper.py (via shim/runpy)."""
     try:
         me = os.getpid()
         for pid, args in core.list_procs():
-            if int(pid) != me and "python" in args.lower() and \
-                    args.rstrip().lower().endswith("tray-deployer.py"):
+            low = args.rstrip().lower()
+            if int(pid) != me and "python" in low and \
+                    (low.endswith("tray-deployer-real.py") or
+                     low.endswith("tray-deployer-wrapper.py")):
                 return True
     except Exception:
         pass

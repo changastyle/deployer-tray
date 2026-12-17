@@ -39,6 +39,7 @@ function publicSettings() {
     web_ufw: core.webUfwEnabled(),
     env_user: !!config.envCreds().user,
     env_pat: !!config.envCreds().pat,
+    deps: core.depsInfo(),
     os: config.OS_NAME,
   };
 }
@@ -92,11 +93,20 @@ const POST_ROUTES = {
   '/api/cancel': (b) => (core.cancel(needFullName(b)), { ok: true }),
   '/api/play': (b) => (core.play(needFullName(b)), { ok: true }),
   '/api/stop': (b) => (core.stop(needFullName(b)), { ok: true }),
+  '/api/repo-abort': (b) => (core.abortPlay(needFullName(b)),
+                             { ok: true }),
   '/api/open': (b) => (core.openFolder(needFullName(b)), { ok: true }),
   '/api/container': actContainer,
   '/api/restart': (b) => (core.setRestart(b.names || [], !!b.on),
                           { ok: true }),
   '/api/sync': (b) => (core.requestSync(), { ok: true }),
+  '/api/install-dep': (b) => {
+    // Instala una dependencia (apt en Linux, winget en Windows).
+    // Corre en background; la UI pollea /api/install-status.
+    const [err] = core.installDep(b.dep || '',
+                                  b.step ?? null, b.password || null);
+    return err ? { ok: false, error: err } : { ok: true };
+  },
   '/api/gh-repo': (b) => {
     // Recibe el objeto repo de GitHub (de /api/github/repos): lo trackea,
     // lo marca seguido y opcionalmente dispara el clone inmediato.
@@ -172,6 +182,8 @@ async function handle(req, res) {
       sendJson(res, core.buildSnapshot(q, local));
     } else if (u.pathname === '/api/settings') {
       sendJson(res, publicSettings());
+    } else if (u.pathname === '/api/install-status') {
+      sendJson(res, core.installDepStatus());
     } else if (u.pathname === '/api/github/repos') {
       // Todos los repos de la cuenta, marcados si ya estan trackeados.
       try {
@@ -238,6 +250,25 @@ async function handle(req, res) {
       if (!f) return sendJson(res, { error: 'sin README' }, 404);
       sendJson(res, { ok: true, name: f,
         text: fs.readFileSync(path.join(d, f), 'utf8').slice(0, 400000) });
+    } else if (u.pathname === '/api/error') {
+      // Log completo del ultimo error de play/stop del repo (popup
+      // de la UI; el badge inline solo muestra la ultima linea).
+      const fn = u.searchParams.get('full_name') || '';
+      const d = core.errDetail(fn);
+      sendJson(res, d ? { ok: true, ...d }
+                      : { ok: false, error: 'sin error reciente' });
+    } else if (u.pathname === '/api/logs') {
+      // Log en vivo de play/stop del repo (stdout+stderr streameado);
+      // `since` = indice para polling incremental desde el frontend.
+      const fn = u.searchParams.get('full_name') || '';
+      const since = parseInt(u.searchParams.get('since') || '0', 10) || 0;
+      sendJson(res, { ok: true, ...core.repoLog(fn, since) });
+    } else if (u.pathname === '/api/clogs') {
+      // stdout+stderr del contenedor (docker logs --timestamps);
+      // `since` = ts de la ultima linea vista (polling incremental).
+      const name = u.searchParams.get('name') || '';
+      const since = u.searchParams.get('since') || '';
+      sendJson(res, { ok: true, ...await core.contLogs(name, since) });
     } else if (u.pathname === '/api/github/activity') {
       // Eventos recientes de la cuenta (pushes, PRs, creates) para el
       // cuadro de actividad por dia/repo.

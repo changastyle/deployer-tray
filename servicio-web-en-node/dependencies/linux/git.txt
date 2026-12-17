@@ -1,0 +1,5 @@
+nombre: git
+
+paso: git instalado
+check: git --version
+cmd: apt-get install -y git

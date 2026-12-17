@@ -1,0 +1,27 @@
+# Servicio Node de DEPLOYER (daemon de sync + web :4848) en contenedor.
+# La tray Python corre en el host: comparte la SQLite via el bind mount
+# de servicio-web-en-node/ (GH_DATA_DIR=/app -> DATABASE/listener.db es
+# la misma que lee TRAY-DEPLOYER) y detecta el servicio por el puerto.
+#
+#   cd docker-compose && docker compose up -d
+services:
+  deployer:
+    image: node:22
+    container_name: deployer
+    working_dir: /app
+    command: ["node", "server.js"]
+    ports:
+      - "4848:4848"
+    environment:
+      GH_DATA_DIR: /app
+      GITHUB_USER: ${GITHUB_USER:-}
+      GITHUB_PAT: ${GITHUB_PAT:-}
+      GH_TOKEN: ${GH_TOKEN:-}
+    volumes:
+      # codigo + datos (DATABASE/listener.db, listener.log) compartidos
+      - ../servicio-web-en-node:/app
+      # los clones van a dirname(GH_DATA_DIR)/REPOS-CLONADOS = /REPOS-CLONADOS
+      - ../REPOS-CLONADOS:/REPOS-CLONADOS
+      # play/stop de contenedores (requiere docker en el host)
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped

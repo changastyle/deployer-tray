@@ -1,0 +1,5 @@
+nombre: git
+
+paso: git instalado
+check: git --version
+cmd: winget install -e --id Git.Git --accept-source-agreements --accept-package-agreements

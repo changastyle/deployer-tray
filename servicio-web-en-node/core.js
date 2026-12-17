@@ -11,6 +11,7 @@ import * as procesos from './utils/procesos/index.js';
 import * as autostart from './utils/autostart/index.js';
 import * as firewall from './utils/firewall/index.js';
 import * as abrir from './utils/abrir/index.js';
+import * as deps from './utils/deps/index.js';
 
 const KIND_LABEL = { repo: 'repo completo', image: 'imagen docker',
                      release: 'release' };
@@ -26,20 +27,100 @@ function _run(cmd, timeout = 10) {
   return r.stdout || '';
 }
 
-function runAsync(cmd, args, { cwd = null, timeout = 0 } = {}) {
+function _spawnErr(cmd, e) {
+  // ENOENT = binario ausente: mensaje legible para el popup de error.
+  return e && e.code === 'ENOENT'
+    ? `${cmd}: comando no encontrado (no instalado o fuera de PATH)`
+    : String(e && e.message || e);
+}
+
+const _LOGS = {};       // full_name -> [{t, line}] ring buffer de salida
+const _PROCS = {};      // full_name -> child process en curso (para abortar)
+const _ABORT = {};      // full_name -> true si el usuario pidio parar
+const _LOG_MAX = 600;
+
+function _log(fn, line) {
+  const a = _LOGS[fn] || (_LOGS[fn] = []);
+  a.push({ t: Date.now() / 1000, line: String(line) });
+  if (a.length > _LOG_MAX) a.splice(0, a.length - _LOG_MAX);
+}
+
+function _logChunk(fn, state, d) {
+  // acumula parciales y vuelca lineas completas al log del repo
+  state.buf += d;
+  const i = state.buf.lastIndexOf('\n');
+  if (i < 0) return;
+  const list = state.buf.slice(0, i).split('\n');
+  state.buf = state.buf.slice(i + 1);
+  for (const l of list) _log(fn, l);
+}
+
+export function repoLog(fn, since = 0) {
+  // lineas del log del repo desde el indice `since` (polling incremental)
+  const a = _LOGS[fn] || [];
+  return { lines: a.slice(since), next: a.length,
+           active: !!PENDING[fn] || !!_PROCS[fn] };
+}
+
+export async function contLogs(name, since = '') {
+  // stdout+stderr del contenedor via docker logs; `since` = ts (RFC3339Nano
+  // que ya traen las lineas con --timestamps) para polling incremental.
+  const args = ['logs', '--timestamps'];
+  if (since) args.push('--since', since);
+  else args.push('--tail', '300');
+  args.push(name);
+  const r = await runAsync('docker', args, { timeout: 20 });
+  if (r.code !== 0) {
+    return { lines: [], next: since, active: false,
+             err: r.stderr || r.stdout || 'docker logs fallo' };
+  }
+  // stdout y stderr llegan por separado: intercalar por el ts de cada linea
+  const all = [...r.stdout.split('\n'), ...r.stderr.split('\n')]
+    .map((l) => l.trimEnd()).filter(Boolean)
+    .sort();
+  const lines = all.filter((l) => {
+    const ts = l.slice(0, l.indexOf(' '));
+    return !since || ts > since;
+  });
+  const last = lines[lines.length - 1];
+  return { lines, next: last ? last.slice(0, last.indexOf(' ')) : since,
+           active: true };
+}
+
+function runAsync(cmd, args, { cwd = null, timeout = 0, tag = null } = {}) {
   // spawn -> Promise<{code, stdout, stderr}> (para ops largas: compose up)
+  // tag: vuelca stdout+stderr al log del repo en vivo y permite abortarlo
   return new Promise((resolve) => {
     const p = spawn(cmd, args, { cwd: cwd || undefined });
     let out = '', err = '';
-    p.stdout.on('data', (d) => { out += d; });
-    p.stderr.on('data', (d) => { err += d; });
+    const st = { buf: '' };
+    if (tag) { _PROCS[tag] = p; _log(tag, `$ ${cmd} ${args.join(' ')}`); }
+    p.stdout.on('data', (d) => { out += d; if (tag) _logChunk(tag, st, d); });
+    p.stderr.on('data', (d) => { err += d; if (tag) _logChunk(tag, st, d); });
     const to = timeout && setTimeout(() => p.kill(), timeout * 1000);
-    p.on('error', () => resolve({ code: -1, stdout: out, stderr: err }));
-    p.on('close', (code) => {
+    const done = (r) => {
       if (to) clearTimeout(to);
-      resolve({ code, stdout: out, stderr: err });
-    });
+      if (tag) {
+        if (st.buf) _log(tag, st.buf);
+        delete _PROCS[tag];
+      }
+      resolve(r);
+    };
+    p.on('error', (e) => done({ code: -1, stdout: out,
+      stderr: err || _spawnErr(cmd, e) }));
+    p.on('close', (code) => done({ code, stdout: out, stderr: err }));
   });
+}
+
+export function abortPlay(fullName) {
+  // Para una operacion en curso (play/stop): mata el proceso actual; play()
+  // lo detecta por _ABORT y hace la limpieza de lo que haya quedado a medias.
+  _ABORT[fullName] = true;
+  const p = _PROCS[fullName];
+  if (p) {
+    _log(fullName, '[deployer] cancelando operacion…');
+    try { p.kill('SIGKILL'); } catch { /* noop */ }
+  }
 }
 
 // ---------------- formato ----------------
@@ -478,17 +559,25 @@ function _fail(fn, raw) {
   const txt = String(raw || '');
   const lines = txt.split('\n').map((l) => l.trim()).filter(Boolean);
   _ERRORS[fn] = { ts: Date.now() / 1000,
-                  msg: (lines[lines.length - 1] || 'error').slice(0, 140) };
+                  msg: (lines[lines.length - 1] || 'error').slice(0, 140),
+                  full: txt.slice(-20000) };
 }
 
 function _err(fn) {
+  const e = errDetail(fn);
+  return e ? e.msg : null;
+}
+
+export function errDetail(fn) {
+  // {msg (ultima linea), full (salida completa), ts} del ultimo error
+  // de play/stop; vive ~120s igual que el badge inline.
   const e = _ERRORS[fn];
   if (!e) return null;
   if (Date.now() / 1000 - e.ts > 120) {
     delete _ERRORS[fn];
     return null;
   }
-  return e.msg;
+  return { msg: e.msg, full: e.full || e.msg, ts: e.ts };
 }
 
 export function toggleFollow(fullName) {
@@ -634,13 +723,57 @@ function _ensureEnvFiles(f, d) {
   }
 }
 
+async function _killRun(repo, d, tag = null) {
+  // Limpieza post-stop/abort: para contenedores del repo y mata procesos
+  // cuya cmdline referencie el directorio clonado.
+  try {
+    const out = _run(['docker', 'ps', '--format',
+      '{{.Image}}|{{.Names}}'], 5);
+    for (const l of out.split('\n')) {
+      const i = l.indexOf('|');
+      const img = l.slice(0, i), cname = l.slice(i + 1);
+      if (cname && matchRepo(repo, `${img} ${cname}`.toLowerCase())) {
+        await runAsync('docker', ['stop', cname.trim()],
+                       { timeout: 60, tag });
+      }
+    }
+  } catch { /* noop */ }
+  try {
+    for (const [pid, args] of listProcs()) {
+      if (args.includes(d) && !_isOpener(args)) {
+        procesos.matar(pid);
+      }
+    }
+  } catch { /* noop */ }
+}
+
 export function play(fullName) {
   // Arranca el contenedor parado del repo, o su .jar con java.
   _pend(fullName, 'iniciando…');
+  _log(fullName, `[deployer] iniciando ${fullName}`);
   (async () => {
+    const aborted = () => {
+      if (!_ABORT[fullName]) return false;
+      _fail(fullName, 'operacion cancelada por el usuario');
+      return true;
+    };
     try {
       const [repo, d] = _repoAndDir(fullName);
       if (!repo) return;
+      // Hook del repo: deployer-prep.sh prepara artefactos gitignored que
+      // el build necesita (p.ej. BUILD-INFO.json, modelos descargados por CI).
+      const prep = path.join(d, 'deployer-prep.sh');
+      if (fs.existsSync(prep)) {
+        _log(fullName, '[deployer] corriendo deployer-prep.sh');
+        const pr = await runAsync('bash', [prep],
+                                  { cwd: d, timeout: 300, tag: fullName });
+        if (aborted()) { await _killRun(repo, d, fullName); return; }
+        if (pr.code !== 0) {
+          _fail(fullName, pr.stderr || pr.stdout ||
+                'deployer-prep.sh fallo');
+          return;
+        }
+      }
       try {
         const out = _run(['docker', 'ps', '-a', '--format',
           '{{.Image}}|{{.Names}}|{{.Status}}'], 5);
@@ -652,8 +785,10 @@ export function play(fullName) {
           const st = l.slice(i2 + 1);
           if (cname && matchRepo(repo, `${img2} ${cname}`.toLowerCase())
               && !st.trim().toLowerCase().startsWith('up')) {
+            _log(fullName, `[deployer] arrancando contenedor ${cname}`);
             const r = await runAsync('docker', ['start', cname.trim()],
-                                     { timeout: 60 });
+                                     { timeout: 60, tag: fullName });
+            if (aborted()) { await _killRun(repo, d, fullName); return; }
             if (r.code !== 0) _fail(fullName, r.stderr || r.stdout);
             return;
           }
@@ -666,27 +801,41 @@ export function play(fullName) {
         if (!fs.existsSync(f)) continue;
         _precreateBindSources(f, d);
         _ensureEnvFiles(f, d);
+        let lastErr = '';
         for (const cmd of [['docker', 'compose'], ['docker-compose']]) {
           try {
+            _log(fullName, `[deployer] compose up (${fname})`);
             let r = await runAsync(cmd[0],
               [...cmd.slice(1), '-f', f, 'up', '-d', '--build'],
-              { cwd: d, timeout: 900 });
+              { cwd: d, timeout: 900, tag: fullName });
+            if (aborted()) { await _killRun(repo, d, fullName); return; }
             if ((r.stderr || '').toLowerCase()
-                .includes('not a docker command')) {
+                .includes('not a docker command') || r.code === -1) {
+              // binario ausente/plugin faltante: probar el otro candidato
+              lastErr = r.stderr || r.stdout || `${cmd[0]} fallo`;
               continue;
             }
-            if (r.code === 0) return;
+            if (r.code === 0) {
+              _log(fullName, '[deployer] contenedores arriba');
+              return;
+            }
             // pull fallo (GHCR privado): si hay Dockerfile, buildear
             // local con el tag que el compose espera y reintentar
             if (fs.existsSync(path.join(d, 'Dockerfile'))) {
               for (const img of await _composeImages(cmd, f, d)) {
+                _log(fullName, `[deployer] build local ${img}`);
                 await runAsync('docker', ['build', '-t', img, '.'],
-                               { cwd: d, timeout: 900 });
+                               { cwd: d, timeout: 900, tag: fullName });
+                if (aborted()) { await _killRun(repo, d, fullName); return; }
               }
               const r2 = await runAsync(cmd[0],
                 [...cmd.slice(1), '-f', f, 'up', '-d'],
-                { cwd: d, timeout: 900 });
-              if (r2.code === 0) return;
+                { cwd: d, timeout: 900, tag: fullName });
+              if (aborted()) { await _killRun(repo, d, fullName); return; }
+              if (r2.code === 0) {
+                _log(fullName, '[deployer] contenedores arriba');
+                return;
+              }
               r = r2;
             }
             _fail(fullName, r.stderr || r.stdout);
@@ -695,22 +844,36 @@ export function play(fullName) {
             return;
           }
         }
+        // ningun candidato de compose funciono: reportar el ultimo error
+        _fail(fullName, lastErr || 'docker compose no disponible');
         return;
       }
       for (const j of fs.readdirSync(d).filter((x) => x.endsWith('.jar'))
            .sort()) {
+        _log(fullName, `[deployer] java -jar ${j}`);
         const p = spawn('java', ['-jar', path.join(d, j)],
                         { cwd: d, detached: true, stdio: 'ignore' });
+        // sin handler: un ENOENT (java ausente) seria uncaughtException.
+        p.on('error', (e) => _fail(fullName, _spawnErr('java', e)));
         p.unref();
         return;
       }
       const spec = _launchSpec(d);
       if (spec) {
+        _log(fullName, `[deployer] ${spec.cmd} ${spec.args.join(' ')}`);
         const p = spawn(spec.cmd, spec.args,
                         { cwd: d, detached: true, stdio: 'ignore' });
+        p.on('error', (e) => _fail(fullName, _spawnErr(spec.cmd, e)));
         p.unref();
+        return;
       }
-    } catch { /* noop */ } finally {
+      _fail(fullName, 'nada para arrancar: sin contenedores docker, ' +
+                      'compose, .jar ni launcher npm/python detectado');
+    } catch (e) {
+      _log(fullName, `[deployer] excepcion: ${e && e.message || e}`);
+      _fail(fullName, `error interno: ${e && e.message || e}`);
+    } finally {
+      delete _ABORT[fullName];
       _unpend(fullName);
     }
   })();
@@ -719,29 +882,13 @@ export function play(fullName) {
 export function stop(fullName) {
   // Para el contenedor del repo y mata sus procesos (jar/propios).
   _pend(fullName, 'deteniendo…');
+  _log(fullName, `[deployer] deteniendo ${fullName}`);
   (async () => {
     try {
       const [repo, d] = _repoAndDir(fullName);
       if (!repo) return;
-      try {
-        const out = _run(['docker', 'ps', '--format',
-          '{{.Image}}|{{.Names}}'], 5);
-        for (const l of out.split('\n')) {
-          const i = l.indexOf('|');
-          const img = l.slice(0, i), cname = l.slice(i + 1);
-          if (cname && matchRepo(repo, `${img} ${cname}`.toLowerCase())) {
-            await runAsync('docker', ['stop', cname.trim()],
-                           { timeout: 60 });
-          }
-        }
-      } catch { /* noop */ }
-      try {
-        for (const [pid, args] of listProcs()) {
-          if (args.includes(d) && !_isOpener(args)) {
-            procesos.matar(pid);
-          }
-        }
-      } catch { /* noop */ }
+      await _killRun(repo, d, fullName);
+      _log(fullName, '[deployer] detenido');
     } finally {
       _unpend(fullName);
     }
@@ -819,7 +966,23 @@ export function autostartEnabled() {
 
 export function setAutostart(on) {
   // Windows: valor en HKCU\...\Run; Linux: .desktop en autostart.
-  autostart.set(on, process.execPath, _SERVER_JS);
+  // La tray python exporta DEPLOYER_AUTOSTART_EXE (su propio launcher)
+  // para que al arrancar la sesion se vea el icono + el servicio. Si el
+  // servicio corre standalone, busca el wrapper de la tray al lado del
+  // repo; y si no hay tray, autostartea solo el daemon (headless).
+  const self = (process.env.DEPLOYER_AUTOSTART_EXE || '').trim();
+  const tray = path.join(config.APP_DIR, '..', 'UI-python-tray-icon',
+                         'TRAY-DEPLOYER-REAL.py');
+  if (self) {
+    const sp = self.indexOf(' ');
+    autostart.set(on, sp < 0 ? self : self.slice(0, sp),
+                  sp < 0 ? '' : self.slice(sp + 1));
+  } else if (fs.existsSync(tray)) {
+    autostart.set(on, process.platform === 'win32' ? 'python' : 'python3',
+                  tray);
+  } else {
+    autostart.set(on, process.execPath, _SERVER_JS);
+  }
 }
 
 // ---------------- interfaz web ----------------
@@ -892,6 +1055,23 @@ export function ufwPort(port, action = 'allow', password = null) {
   const [err, note] = firewall.portRule(p, action, password);
   if (!err) _markUfw(p, action === 'allow');
   return [err, note];
+}
+
+// ---------------- dependencias (docker, git, java, python) ----------------
+
+export function depsInfo() {
+  // Estado de cada dependencia conocida (binarios que responden).
+  return deps.deps();
+}
+
+export function installDep(dep, step, password) {
+  // Arranca la instalacion de una dependencia (o un paso suyo) en
+  // background -> [error|null]. El progreso queda en installDepStatus().
+  return deps.install(dep, step ?? null, password || null);
+}
+
+export function installDepStatus() {
+  return deps.status();
 }
 
 export function webUrl(port = null) {

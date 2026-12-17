@@ -1,0 +1,7 @@
+# Windows: Docker Desktop cubre engine + compose + daemon de una vez.
+nombre: Docker Desktop
+
+paso: Docker Desktop instalado y corriendo
+check: docker info
+cmd: winget install -e --id Docker.DockerDesktop --accept-source-agreements --accept-package-agreements
+note: cerrar sesion/reiniciar y abrir Docker Desktop la primera vez

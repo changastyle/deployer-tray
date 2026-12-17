@@ -1,0 +1,5 @@
+nombre: Java (JRE)
+
+paso: java runtime
+check: java -version
+cmd: winget install -e --id EclipseAdoptium.Temurin.21.JRE --accept-source-agreements --accept-package-agreements

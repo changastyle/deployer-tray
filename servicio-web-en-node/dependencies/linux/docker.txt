@@ -1,0 +1,20 @@
+# Docker + Compose: cada paso es un "check" (comando que debe salir ok)
+# y el "cmd" que lo arregla si falla. Los pasos van en orden.
+nombre: Docker + Compose
+
+paso: engine instalado
+check: docker --version
+cmd: apt-get update && apt-get install -y docker.io
+
+paso: plugin compose
+check: docker compose version || docker-compose --version
+cmd: apt-get install -y docker-compose-v2
+
+paso: daemon corriendo
+check: test -S /var/run/docker.sock
+cmd: systemctl enable --now docker
+
+paso: permiso socket (grupo docker)
+check: docker info
+cmd: usermod -aG docker $USER
+note: cerrar sesion y volver a entrar para que el servicio herede el grupo

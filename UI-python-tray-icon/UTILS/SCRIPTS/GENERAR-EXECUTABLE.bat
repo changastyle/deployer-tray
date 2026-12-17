@@ -125,7 +125,7 @@ REM             sys._MEIPASS y lo corre con el `node` del host (Node 22+
 REM             requerido en la maquina destino).
 REM --hidden-import: pystray elige backend por importlib (PyInstaller no lo ve).
 echo      - Deployer.exe (tray + servicio Node embebido)...
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name Deployer --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" -p "%APP_ROOT%" -p "%APP_ROOT%\UTILS" --add-data "%ROOT%\servicio-web-en-node;servicio-web-en-node" --hidden-import=pystray._win32 "%APP_ROOT%\TRAY-DEPLOYER.py"
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name Deployer --distpath "%DIST%" --workpath "%WORK%" --specpath "%SPEC%" -p "%APP_ROOT%" -p "%APP_ROOT%\UTILS" --add-data "%ROOT%\servicio-web-en-node;servicio-web-en-node" --hidden-import=pystray._win32 "%APP_ROOT%\TRAY-DEPLOYER-REAL.py"
 if errorlevel 1 goto :ERROR_PYI
 
 popd

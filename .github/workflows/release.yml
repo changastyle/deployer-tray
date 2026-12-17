@@ -55,7 +55,7 @@ jobs:
             | while read -r f; do node --check "$f"; done
 
       - name: py_compile de todo el Python
-        run: python -m compileall -q TRAY-DEPLOYER.py UI-python-tray-icon
+        run: python -m compileall -q TRAY-DEPLOYER-WRAPPER.py UI-python-tray-icon
 
   # ---------------------------------------------------------------------------
   #  LINUX: corre el mismo GENERAR-APPIMAGE.sh que el build local
@@ -150,7 +150,7 @@ jobs:
       - name: Package source zip
         run: |
           mkdir -p pkg/deployer
-          cp -r servicio-web-en-node UI-python-tray-icon TRAY-DEPLOYER.py \
+          cp -r servicio-web-en-node UI-python-tray-icon TRAY-DEPLOYER-WRAPPER.py \
             VERSION README.md pkg/deployer/
           find pkg -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
           rm -f pkg/deployer/servicio-web-en-node/DATABASE/*.db* \
@@ -179,7 +179,7 @@ jobs:
               (sin instalacion; SmartScreen -> More info -> Run anyway,
               el exe no esta firmado)
             - **deployer-*-src.zip** — el repo listo para correr desde
-              fuente: `python TRAY-DEPLOYER.py` (o `node
+              fuente: `python TRAY-DEPLOYER-WRAPPER.py` (o `node
               servicio-web-en-node/server.js` para modo daemon)
 
             ### Requisitos

@@ -1,0 +1,5 @@
+nombre: ufw (firewall)
+
+paso: ufw instalado
+check: ufw --version
+cmd: apt-get install -y ufw

@@ -1,0 +1,5 @@
+nombre: Python
+
+paso: python instalado
+check: python --version
+cmd: winget install -e --id Python.Python.3.13 --accept-source-agreements --accept-package-agreements

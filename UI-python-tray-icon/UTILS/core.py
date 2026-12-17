@@ -554,6 +554,7 @@ def start_service() -> None:
         return
     env = dict(os.environ)
     env["GH_DATA_DIR"] = str(_SERVER_JS.parent)
+    env["DEPLOYER_AUTOSTART_EXE"] = f"{sys.executable} {_DEPLOYER_PY}"
     subprocess.Popen(
         [node, str(_SERVER_JS)],
         cwd=str(_SERVER_JS.parent),
@@ -847,7 +848,7 @@ def save_settings(user: str, token: str, poll,
 
 
 _AUTOSTART = Path.home() / ".config" / "autostart" / "deployer.desktop"
-_DEPLOYER_PY = Path(__file__).resolve().parents[1] / "TRAY-DEPLOYER.py"
+_DEPLOYER_PY = Path(__file__).resolve().parents[1] / "TRAY-DEPLOYER-REAL.py"
 
 
 def autostart_enabled() -> bool:

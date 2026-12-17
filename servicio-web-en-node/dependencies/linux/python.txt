@@ -1,0 +1,5 @@
+nombre: Python
+
+paso: python instalado
+check: python --version || python3 --version
+cmd: apt-get install -y python3 python-is-python3

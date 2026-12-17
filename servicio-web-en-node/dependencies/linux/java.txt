@@ -1,0 +1,5 @@
+nombre: Java (JRE)
+
+paso: java runtime
+check: java -version
+cmd: apt-get install -y default-jre-headless

@@ -118,7 +118,7 @@ echo "     - Deployer (tray + servicio Node embebido)..."
     -p "$APP_ROOT" -p "$APP_ROOT/UTILS" \
     --add-data "$ROOT/servicio-web-en-node:servicio-web-en-node" \
     --hidden-import=pystray._xorg \
-    "$APP_ROOT/TRAY-DEPLOYER.py"
+    "$APP_ROOT/TRAY-DEPLOYER-REAL.py"
 
 echo
 echo "      Compilacion exitosa!"
@@ -134,9 +134,9 @@ cp "$DIST/Deployer" "$APPDIR/usr/bin/"
 
 # Icono: el mismo que dibuja la tray (estrella amarilla sobre circulo oscuro).
 # PYSTRAY_BACKEND=dummy: importar el modulo no exige display X (headless/CI).
-# TRAY-DEPLOYER.py tiene guiones: se carga por runpy, no por import.
+# TRAY-DEPLOYER-REAL.py tiene guiones: se carga por runpy, no por import.
 ( cd "$APP_ROOT" && PYSTRAY_BACKEND=dummy "$PY" -c \
-    "import runpy; runpy.run_path('TRAY-DEPLOYER.py')['make_image']().resize((256,256)).save('$APPDIR/deployer.png')" )
+    "import runpy; runpy.run_path('TRAY-DEPLOYER-REAL.py')['make_image']().resize((256,256)).save('$APPDIR/deployer.png')" )
 
 # AppRun: el mount de la AppImage es read-only -> los datos van a
 # XDG_DATA_HOME; con display levanta el servicio en bg y la tray,

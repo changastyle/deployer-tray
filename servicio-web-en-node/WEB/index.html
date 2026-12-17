@@ -102,6 +102,12 @@ a:hover{text-decoration:underline}
 .copyname:hover{color:var(--blue)}
 .st-ok{color:var(--green)} .st-pend{color:var(--amber)} .st-off{color:var(--grey)}
 .st-bad{color:#d73a49}
+.errlink{cursor:pointer}
+.errlink:hover{text-decoration:underline}
+#err-body{white-space:pre-wrap;word-break:break-word;margin:0;
+   font-family:Consolas,Menlo,monospace;font-size:12px}
+tr[data-dli]{cursor:pointer}
+tr[data-dli]:hover td{background:#fdf0f0}
 .prow{display:flex;gap:8px;align-items:center;padding:4px 0 2px}
 .progress{flex:1;background:#e9eefb;border-radius:5px;height:16px;
       position:relative;overflow:hidden}
@@ -128,6 +134,33 @@ a:hover{text-decoration:underline}
 .save:hover{background:#1a54c9}
 #st-msg{font-size:13px}
 .envst{margin:8px 0 10px;font-size:12px}
+.deprow{display:flex;align-items:center;gap:8px;padding:4px 0;
+   font-size:13px}
+.deprow .btn-mini{margin-left:auto}
+.deprow svg{flex:none;vertical-align:-2px}
+.deprow.depsub{margin-left:24px;font-size:12px;padding:2px 0}
+.deprow.depsub>span{color:var(--grey)}
+#s-deplog{background:#16191f;color:#c9d1d9;border-radius:8px;
+   margin-top:8px;padding:10px 12px;max-height:180px;overflow:auto;
+   font:11px/1.5 Consolas,Menlo,monospace;white-space:pre-wrap;
+   word-break:break-word}
+#s-deplog[hidden]{display:none}
+.logpre{background:#16191f;color:#c9d1d9;border-radius:8px;
+   padding:10px 12px;flex:1;min-height:300px;max-height:60vh;overflow:auto;
+   font:11px/1.5 Consolas,Menlo,monospace;white-space:pre-wrap;
+   word-break:break-word}
+.mbox .btns .danger{border:none;background:var(--red);color:#fff}
+.pendlink{cursor:pointer;text-decoration:underline dotted}
+.pendlink:hover{opacity:.75}
+.logbar{cursor:pointer;color:var(--blue);font-size:12px;padding:2px 0;
+   width:max-content}
+.logbar:hover{text-decoration:underline}
+.logpane{margin:4px 0 8px}
+.logpane .logpre{min-height:120px;max-height:260px}
+.logtools{display:flex;gap:10px;align-items:center;margin-bottom:4px}
+.logfilter{flex:1;max-width:280px;padding:4px 8px;font-size:12px;
+   border:1px solid var(--border);border-radius:6px}
+.logtools .auto{color:var(--grey);font-size:12px}
 .envst .ok{color:var(--green)}
 .envst .no{color:var(--grey)}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;
@@ -273,6 +306,11 @@ a:hover{text-decoration:underline}
       <label class="chk"><input id="s-auto" type="checkbox">
         Arranque automatico (iniciar con Linux)</label>
     </div>
+    <div class="card"><h3>Dependencias</h3>
+      <div id="s-deps"></div>
+      <div class="envst" id="s-depst"></div>
+      <pre id="s-deplog" hidden></pre>
+    </div>
     <div class="card"><h3>Web</h3>
       <div class="f"><label>Puerto (vacio = 4848)</label>
         <div class="frow"><input id="s-wport" type="number" min="1024" max="65535">
@@ -292,6 +330,20 @@ a:hover{text-decoration:underline}
     <div class="rmtop"><h3 id="rm-title">README</h3>
       <button id="rm-x" title="Cerrar">✕</button></div>
     <div id="rm-body" class="mdview dim">Cargando…</div>
+  </div>
+</div>
+
+<div id="errmodal" class="modal" hidden>
+  <div class="mbox mdbig">
+    <div class="rmtop"><h3 id="err-title">Error</h3>
+      <button id="err-x" title="Cerrar">✕</button></div>
+    <pre id="err-body" class="mdview dim">Cargando…</pre>
+    <div id="err-hint" class="envst" hidden></div>
+    <div class="btns">
+      <button id="err-copy" title="Copiar el error">Copiar</button>
+      <button id="err-dep" class="save" hidden
+        title="Ir al apartado Dependencias">Instalar dependencia…</button>
+    </div>
   </div>
 </div>
 
@@ -319,6 +371,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const expanded = {};          // full_name -> bool (filas de contenedores)
+const logOpen = {};           // full_name -> bool (pane de log desplegado)
+const logState = {};          // full_name -> {lines,opsSince,csince,follow,
+                              //                  filter,filterRaw,conts,scroll}
 let q = '', view = 'repos';   // 'repos' | 'settings' | 'github'
 
 const RUN = {
@@ -475,11 +530,20 @@ function repoCell(r) {
       title="${esc(r.dir)} — click para abrir"><span>📁 </span><bdo
       dir="ltr">${esc(r.dir)}</bdo></div>` : ''}
     <div class="runline">${r.pend
-      ? `<span class="st-pend">${esc(r.pend)}</span>`
+      ? `<span class="st-pend pendlink" data-act="logs"
+           data-fn="${esc(r.full_name)}"
+           title="click para ver el log en vivo">${esc(r.pend)}</span>`
       : (RUN[r.run_kind] || '')}${r.error
-      ? `<br><span class="st-bad">✗ ${esc(r.error)}</span>` : ''}</div>`;
+      ? `<br><span class="st-bad errlink" data-act="errlog"
+           data-fn="${esc(r.full_name)}"
+           title="click para ver el log completo">✗ ${esc(r.error)}</span>` : ''}</div>`;
   if (r.conts.length === 1) {
     html += autoChk([r.conts[0].name], r.allauto);
+  }
+  if (r.exists) {
+    html += `<div class="logbar" data-act="repolog"
+      data-fn="${esc(r.full_name)}"
+      title="Ver log en vivo">${logOpen[r.full_name] ? '▾' : '▸'} log</div>`;
   }
   if (r.prog || r.cloning) html += progRow(r);
   return html;
@@ -490,13 +554,18 @@ function mainRow(r) {
   const multi = r.conts.length > 1;
   const dash = t => `<div class="center dim">${t}</div>`;
   const ctrl =
-    (r.pend ? '' :
-      (r.can_play ? `<button class="play" data-act="play"
+    (r.pend
+      ? `<button class="stp" data-act="abort"
+          data-fn="${esc(r.full_name)}"
+          title="Parar la operacion en curso">⏹</button>`
+      : (r.can_play ? `<button class="play" data-act="play"
           data-fn="${esc(r.full_name)}"
           title="Arrancar${r.launch ? ': ' + esc(r.launch) : ''}">▶</button>`
         : '') +
-      (r.running ? `<button class="stp" data-act="stop"
+        (r.running ? `<button class="stp" data-act="stop"
           data-fn="${esc(r.full_name)}" title="Parar">⏹</button>` : '')) +
+    `<button class="iconbtn" data-act="logs" data-fn="${esc(r.full_name)}"
+      title="Ver log">≡</button>` +
     `<button class="star ${r.followed ? '' : 'off'}" data-act="follow"
       data-fn="${esc(r.full_name)}" title="Seguir">${r.followed ? '★' : '☆'}</button>`;
   const upd = r.last
@@ -526,6 +595,7 @@ function mainRow(r) {
 }
 
 let _gotState = false;
+let _dls = [];
 async function load() {
   if (view !== 'repos') return;
   try {
@@ -555,22 +625,38 @@ function render(s) {
         for (let i = 0; i < r.conts.length; i++)
           html += contRow(r, r.conts[i], i);
     }
+    if (logOpen[r.full_name]) html += logPane(r);
     html += '</div>';
   }
+  // preservar foco+caret del input de filtro de log (innerHTML lo destruye)
+  const ae = document.activeElement;
+  const keepFocus = ae && ae.matches && ae.matches('[data-logfilter]')
+    ? { fn: ae.dataset.logfilter, s: ae.selectionStart,
+        e: ae.selectionEnd }
+    : null;
   $('#rows').innerHTML = html || '<div class="empty">(sin repos)</div>';
+  if (keepFocus) {
+    const inp = document.querySelector(
+      `[data-logfilter="${keepFocus.fn}"]`);
+    if (inp) { inp.focus(); inp.setSelectionRange(keepFocus.s,
+                                                 keepFocus.e); }
+  }
+  _dls = s.downloads || [];
   $('#dlt').innerHTML =
     '<tr><th>Fecha</th><th>Imagen</th><th>Repo</th><th>Tipo</th>' +
     '<th>Estado</th></tr>' +
-    s.downloads.map(d => {
+    _dls.map((d, i) => {
       const [dt = '', tm = ''] = (d.created_at || '').split(' ');
       const ref = d.ref || '';
-      const i = ref.lastIndexOf('/');
+      const i2 = ref.lastIndexOf('/');
       const cls = d.status === 'ok' ? 'dl-ok'
                 : d.status === 'error' ? 'dl-bad' : '';
-      return `<tr class="${cls}">
+      const clk = d.status === 'error' && d.detail
+        ? ` data-dli="${i}" title="click para ver el error"` : '';
+      return `<tr class="${cls}"${clk}>
        <td>${esc(dt)}${tm ? ` <b>${esc(tm)}</b>` : ''}</td>
-       <td>${i >= 0 ? esc(ref.slice(0, i + 1)) : ''}` +
-         `<b>${esc(ref.slice(i + 1))}</b></td>
+       <td>${i2 >= 0 ? esc(ref.slice(0, i2 + 1)) : ''}` +
+         `<b>${esc(ref.slice(i2 + 1))}</b></td>
        <td>${esc(d.full_name)}</td>
        <td>${esc(d.kind)}</td>
        <td>${dlStatus(d.status)}</td></tr>`;
@@ -620,6 +706,11 @@ $('#rows').addEventListener('click', e => {
       break;
     }
     case 'stop':      post('/api/stop',   {full_name: fn}).then(load); break;
+    case 'abort':     post('/api/repo-abort', {full_name: fn}).then(load); break;
+    case 'logs':
+    case 'repolog':   logOpen[fn] = !logOpen[fn]; load(); break;
+    case 'logclear':  logSt(fn).lines = []; paintLog(fn); break;
+    case 'errlog':    openErrLog(fn); break;
     case 'expand':    expanded[fn] = !expanded[fn]; load(); break;
     case 'cont-start':post('/api/container',
                        {name: el.dataset.name, action: 'start'}).then(load); break;
@@ -627,6 +718,27 @@ $('#rows').addEventListener('click', e => {
                        {name: el.dataset.name, action: 'stop'}).then(load); break;
   }
 });
+$('#rows').addEventListener('input', (e) => {
+  // filtro de busqueda del pane de log (estado en JS: sobrevive al
+  // re-render de la tabla cada 1.5s)
+  const inp = e.target.closest('[data-logfilter]');
+  if (!inp) return;
+  const st = logSt(inp.dataset.logfilter);
+  st.filterRaw = inp.value;
+  st.filter = inp.value.toLowerCase();
+  paintLog(inp.dataset.logfilter);
+});
+$('#rows').addEventListener('change', (e) => {
+  const chk = e.target.closest('[data-logfollow]');
+  if (chk) logSt(chk.dataset.logfollow).follow = chk.checked;
+});
+$('#rows').addEventListener('scroll', (e) => {
+  // scroll es no-bubble: captura. recordar posicion para el re-render.
+  const pre = e.target && e.target.closest
+    ? e.target.closest('[data-logpre]') : null;
+  if (pre && logState[pre.dataset.logpre])
+    logState[pre.dataset.logpre].scroll = pre.scrollTop;
+}, true);
 $('#rows').addEventListener('change', e => {
   const el = e.target.closest('[data-act="auto"]');
   if (el) post('/api/restart',
@@ -667,6 +779,7 @@ async function loadSettingsForm() {
     + ` &nbsp;·&nbsp; GITHUB_PAT: `
     + `${s.env_pat ? '<span class="ok">✓ cargada</span>'
                    : '<span class="no">✗ no cargada</span>'}`;
+  renderDeps(s.deps || {});
   updWurl();
   $('#st-msg').textContent = '';
 }
@@ -932,6 +1045,105 @@ $('#s-save').addEventListener('click', async () => {
   } else { m.textContent = r.error || 'error'; m.style.color = 'var(--red)'; }
 });
 
+// Dependencias: cargadas por el servicio de dependencies/<os>/*.txt —
+// cada dep trae {nombre, steps:[{label, ok, has_cmd}]}.
+const DEP_ICO = {
+  ok: '<svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="8" r="7" fill="#1f883d"/><path d="M4.7 8.4l2.1 2.1 4.5-4.9" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  no: '<svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="8" r="7" fill="#d73a49"/><path d="M5.6 5.6l4.8 4.8m0-4.8l-4.8 4.8" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  warn: '<svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="8" r="7" fill="#9a6700"/><path d="M8 4.4v4m0 2.4v.2" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></svg>',
+};
+let _depsInfo = {};
+
+function renderDeps(deps) {
+  _depsInfo = deps;
+  $('#s-deps').innerHTML = Object.entries(deps).map(([k, v]) => {
+    const steps = v.steps || [];
+    const full = steps.length > 0 && steps.every(s => s.ok);
+    const any = steps.some(s => s.ok);
+    const ico = full ? DEP_ICO.ok : any ? DEP_ICO.warn : DEP_ICO.no;
+    if (steps.length <= 1) {
+      const s = steps[0] || {};
+      const btn = !s.ok && s.has_cmd
+        ? ` <button class="btn-mini" data-dep="${k}"
+             data-step="0">instalar</button>` : '';
+      return `<div class="deprow">${ico}
+        <span>${esc(v.nombre || k)}</span>${btn}</div>`;
+    }
+    // multi-paso: cabecera + sub-lista con estado y accion por paso
+    const rows = steps.map((s, i) => `<div class="deprow depsub">${
+        s.ok ? DEP_ICO.ok : DEP_ICO.no}
+      <span>${esc(s.label)}</span>${
+        !s.ok && s.has_cmd
+          ? ` <button class="btn-mini" data-dep="${k}"
+               data-step="${i}">ejecutar</button>` : ''}</div>`).join('');
+    const btnAll = !full
+      ? ` <button class="btn-mini" data-dep="${k}">instalar todo</button>`
+      : '';
+    return `<div class="deprow">${ico}
+      <span><b>${esc(v.nombre || k)}</b></span>${btnAll}</div>` + rows;
+  }).join('');
+}
+
+let _diPoll = null;
+async function _pollDepInstall() {
+  // apt/winget corren en background en el servicio: poll hasta que
+  // termine; el log vivo va a la consolita #s-deplog.
+  const st = $('#s-depst'), logbox = $('#s-deplog');
+  logbox.hidden = false;
+  logbox.textContent = '';
+  clearInterval(_diPoll);
+  _diPoll = setInterval(async () => {
+    try {
+      const s = await (await fetch('/api/install-status')).json();
+      logbox.textContent = s.log || '';
+      logbox.scrollTop = logbox.scrollHeight;
+      if (s.running) {
+        st.innerHTML =
+          `<span class="no">instalando ${esc(s.dep || '')}…</span>`;
+        return;
+      }
+      clearInterval(_diPoll);
+      if (s.ok) {
+        st.innerHTML = `<span class="ok">✓ ${esc(
+            (_depsInfo[s.dep] && _depsInfo[s.dep].nombre)
+              || s.dep)} listo` +
+          (/^docker/.test(s.dep || '') && OS !== 'Windows'
+            ? ' (relogin para tomar el grupo docker)' : '') + '</span>';
+        loadSettingsForm();
+      } else {
+        st.innerHTML = `<span class="no">✗ fallo la instalacion ` +
+          `de ${esc(s.dep)}</span>`;
+      }
+    } catch { /* servicio reiniciando: seguir polleando */ }
+  }, 1000);
+}
+
+async function installDep(dep, step = null) {
+  // Instala una dependencia o un paso suyo (mismo flujo desde la card
+  // Dependencias y desde el popup de error "comando no encontrado").
+  const info = _depsInfo[dep];
+  const que = step !== null && info && info.steps[step]
+    ? `Ejecutar paso: ${info.steps[step].label}`
+    : `Instalar ${info ? info.nombre : dep}`;
+  let pw = null;
+  if (OS !== 'Windows') {
+    pw = prompt(`${que}\n` +
+      'Contraseña de sudo (vacio = pkexec grafico):');
+    if (pw === null) return;   // cancelado
+    pw = pw || null;
+  }
+  const r = await post('/api/install-dep',
+                       { dep, step, password: pw });
+  if (!r.ok) { alert('✗ ' + (r.error || 'error')); return; }
+  _pollDepInstall();
+}
+
+$('#s-deps').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-dep]');
+  if (b) installDep(b.dataset.dep,
+                    b.dataset.step != null ? +b.dataset.step : null);
+});
+
 $('#s-envbtn').addEventListener('click', () => {
   $('#e-user').value = $('#s-user').value || '';
   $('#e-pat').value = '';
@@ -1029,6 +1241,173 @@ async function openReadme(fn) {
     $('#rm-body').innerHTML = '<span class="no">error de red</span>';
   }
 }
+// binario ausente en el log -> dependencia instalable (card Dependencias)
+const DEP_FOR_MISSING = {
+  'docker': 'docker', 'docker-compose': 'docker', 'compose': 'docker',
+  'git': 'git', 'java': 'java', 'ufw': 'ufw',
+  'python': 'python', 'python3': 'python',
+};
+function missingDep(text) {
+  const m = /([a-z0-9.\-_]+): comando no encontrado/i.exec(text || '')
+         || /spawn ([a-z0-9.\-_]+) ENOENT/i.exec(text || '');
+  return m ? DEP_FOR_MISSING[(m[1] || '').toLowerCase()] || null : null;
+}
+
+function openErr(title, text, dep) {
+  $('#err-title').textContent = title;
+  $('#err-body').textContent = text || '(sin detalle)';
+  const h = $('#err-hint');
+  h.hidden = !/permission denied.*docker\.sock|docker\.sock.*permission denied/i
+    .test(text || '');
+  if (!h.hidden) {
+    h.innerHTML = 'El usuario no pertenece al grupo <b>docker</b>: ' +
+      '<code>sudo usermod -aG docker $USER</code> y cerrar/abrir ' +
+      'sesion (o reloguear para que tome el grupo).';
+  }
+  const b = $('#err-dep');
+  dep = dep || missingDep(text);
+  if (dep) {
+    b.hidden = false;
+    b.dataset.dep = dep;
+    const nom = (_depsInfo[dep] && _depsInfo[dep].nombre) || dep;
+    b.textContent = `Instalar ${nom} → Dependencias`;
+  } else {
+    b.hidden = true;
+  }
+  $('#errmodal').hidden = false;
+}
+
+async function openErrLog(fn) {
+  // Log completo del ultimo play/stop fallido (solo la ultima linea
+  // queda en el badge inline).
+  $('#err-body').textContent = 'Cargando…';
+  $('#errmodal').hidden = false;
+  $('#err-title').textContent = fn.split('/').pop() + ' — error';
+  try {
+    const r = await fetch('/api/error?full_name=' + encodeURIComponent(fn));
+    const d = await r.json();
+    $('#err-body').textContent =
+      d.ok ? (d.full || d.msg) : (d.error || 'sin error reciente');
+  } catch (e) {
+    $('#err-body').textContent = 'error de red';
+  }
+}
+
+// ---- log en vivo inline (ops del deployer + stdout de contenedores) ----
+
+function logSt(fn) {
+  return logState[fn] || (logState[fn] =
+    { lines: [], opsSince: 0, csince: {}, follow: true,
+      filter: '', filterRaw: '', conts: [], scroll: null });
+}
+
+const _hhmmss = (ms) => { const d = new Date(ms);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()]
+    .map((n) => String(n).padStart(2, '0')).join(':'); };
+
+function logPane(r) {
+  const st = logSt(r.full_name);
+  st.conts = (r.conts || []).map((c) => c.name).filter(Boolean);
+  const body = st.lines
+    .filter((l) => !st.filter ||
+            l.txt.toLowerCase().includes(st.filter))
+    .map((l) => l.disp).join('\n');
+  return `<div class="logpane">
+    <div class="logtools">
+      <input type="text" class="logfilter"
+        data-logfilter="${esc(r.full_name)}"
+        placeholder="buscar en el log…"
+        value="${esc(st.filterRaw)}">
+      <label class="auto"><input type="checkbox"
+        data-logfollow="${esc(r.full_name)}"
+        ${st.follow ? 'checked' : ''}> seguir</label>
+      <button class="iconbtn" data-act="logclear"
+        data-fn="${esc(r.full_name)}" title="Limpiar el log">✕</button>
+    </div>
+    <pre class="logpre" data-logpre="${esc(r.full_name)}">${esc(body)}</pre>
+  </div>`;
+}
+
+function paintLog(fn) {
+  const st = logState[fn];
+  const pre = document.querySelector(`[data-logpre="${fn}"]`);
+  if (!st || !pre) return;
+  pre.textContent = st.lines
+    .filter((l) => !st.filter ||
+            l.txt.toLowerCase().includes(st.filter))
+    .map((l) => l.disp).join('\n');
+  if (st.follow) pre.scrollTop = pre.scrollHeight;
+  else if (st.scroll != null) pre.scrollTop = st.scroll;
+}
+
+async function pollLogPane(fn) {
+  const st = logState[fn];
+  if (!st) return;
+  try {
+    const d = await (await fetch(
+      `/api/logs?full_name=${encodeURIComponent(fn)}` +
+      `&since=${st.opsSince}`)).json();
+    if (d.ok) {
+      st.opsSince = d.next;
+      for (const l of d.lines)
+        st.lines.push({ t: l.t * 1000, txt: l.line,
+                        disp: `${_hhmmss(l.t * 1000)} ${l.line}` });
+    }
+  } catch { /* noop */ }
+  await Promise.all((st.conts || []).map(async (name) => {
+    try {
+      const d = await (await fetch(
+        `/api/clogs?name=${encodeURIComponent(name)}&since=` +
+        encodeURIComponent(st.csince[name] || ''))).json();
+      if (!d.ok) return;
+      st.csince[name] = d.next;
+      for (const l of d.lines) {
+        const i = l.indexOf(' ');
+        let t = Date.parse(l.slice(0, i));
+        if (isNaN(t)) t = Date.now();
+        const txt = l.slice(i + 1);
+        st.lines.push({ t, txt, disp: `${_hhmmss(t)} ${txt}` });
+      }
+    } catch { /* noop */ }
+  }));
+  st.lines.sort((a, b) => a.t - b.t);
+  if (st.lines.length > 3000)
+    st.lines.splice(0, st.lines.length - 3000);
+  paintLog(fn);
+}
+
+setInterval(() => {
+  if (view !== 'repos') return;
+  for (const fn of Object.keys(logOpen))
+    if (logOpen[fn]) pollLogPane(fn);
+}, 1000);
+
+$('#dlt').addEventListener('click', e => {
+  // Fila de descarga fallida -> popup con el detail que guardo el servicio.
+  const tr = e.target.closest('tr[data-dli]');
+  if (!tr) return;
+  const d = _dls[+tr.dataset.dli];
+  if (d) openErr(`${d.full_name} — ${d.kind}`, d.detail);
+});
+
+$('#err-copy').addEventListener('click', () => {
+  copy($('#err-body').textContent);
+  const b = $('#err-copy');
+  b.textContent = 'Copiado ✓';
+  setTimeout(() => { b.textContent = 'Copiar'; }, 1500);
+});
+$('#err-dep').addEventListener('click', () => {
+  // "comando no encontrado" -> ir a Dependencias e instalarla ahi.
+  const dep = $('#err-dep').dataset.dep;
+  $('#errmodal').hidden = true;
+  history.pushState(null, '', '/configuracion'); route();
+  if (dep) installDep(dep);
+});
+$('#err-x').addEventListener('click',
+  () => { $('#errmodal').hidden = true; });
+$('#errmodal').addEventListener('click', (e) => {
+  if (e.target.id === 'errmodal') $('#errmodal').hidden = true;
+});
 $('#rm-x').addEventListener('click',
   () => { $('#readmemodal').hidden = true; });
 $('#readmemodal').addEventListener('click', (e) => {
@@ -1043,6 +1422,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     $('#envmodal').hidden = true;
     $('#readmemodal').hidden = true;
+    $('#errmodal').hidden = true;
   }
 });
 $('#e-save').addEventListener('click', async () => {
