@@ -205,6 +205,11 @@ tr[data-dli]:hover td{background:#fdf0f0}
    border-bottom:1px solid var(--border);white-space:nowrap}
 .dls .dl-ok td{color:var(--green)}
 .dls .dl-bad td{color:#d73a49}
+.upd-head,.upd-row{grid-template-columns:230px 160px 1fr 110px 190px}
+.upd-row{padding:10px 4px;border-bottom:1px solid #f0f0f2}
+.upd-row .nm{font-weight:700}
+.updcommit a{font-family:Consolas,Menlo,monospace;font-size:12px}
+.updcommit .cmsg{color:#24292f}
 .empty{padding:30px;text-align:center;color:var(--grey)}
 .ghlist{padding:0 14px 30px}
 .ghr{display:flex;align-items:center;gap:12px;padding:14px 12px;
@@ -245,12 +250,14 @@ tr[data-dli]:hover td{background:#fdf0f0}
   <span id="osbadge" class="osb"></span>
   <span class="sp"><input type="search" id="q" placeholder="Buscar repositorio…"></span>
   <button id="ghbtn" title="Mis repos en GitHub">☁</button>
+  <button id="updbtn" title="Historial de actualizaciones">🕓</button>
   <button id="gear" title="Configuracion">⚙</button>
 </header>
 
 <div id="view-repos">
   <div class="bar">
     <span id="cnt" class="dim"></span>
+    <span id="pollinfo" class="dim small"></span>
     <button id="sync">⟳ Sync ahora</button>
   </div>
   <div class="tbl">
@@ -279,6 +286,21 @@ tr[data-dli]:hover td{background:#fdf0f0}
     <button id="gh-reload">⟳ Recargar</button>
   </div>
   <div id="ghrows" class="ghlist"></div>
+</div>
+
+<div id="view-updates" hidden>
+  <div class="bar">
+    <span id="updcnt" class="dim"></span>
+    <button id="upd-reload">⟳ Recargar</button>
+  </div>
+  <div class="tbl">
+    <div class="thead upd-head">
+      <div>Repositorio</div><div>Ultimo push (GitHub)</div>
+      <div>Ultimo commit</div><div class="center">Local</div>
+      <div>Ultima descarga</div>
+    </div>
+    <div id="updrows"></div>
+  </div>
 </div>
 
 <div id="view-settings" hidden>
@@ -564,6 +586,8 @@ function mainRow(r) {
         : '') +
         (r.running ? `<button class="stp" data-act="stop"
           data-fn="${esc(r.full_name)}" title="Parar">⏹</button>` : '')) +
+    `<button class="iconbtn" data-act="update" data-fn="${esc(r.full_name)}"
+      title="Forzar update: parar, bajar cambios y relanzar">⬇</button>` +
     `<button class="iconbtn" data-act="logs" data-fn="${esc(r.full_name)}"
       title="Ver log">≡</button>` +
     `<button class="star ${r.followed ? '' : 'off'}" data-act="follow"
@@ -613,6 +637,17 @@ function render(s) {
   $('#osbadge').textContent = OS;
   $('#cnt').textContent = `${s.total} repos · ${s.running} en ejecucion`;
   $('#lastsync').textContent = s.last_sync || 'nunca';
+  let pollTxt = s.poll_seconds ? `⟳ cada ${fmtPoll(s.poll_seconds)}` : '';
+  if (s.last_sync && s.poll_seconds) {
+    // last_sync es 'YYYY-MM-DD HH:MM:SS' en UTC (_stamp del servicio)
+    const last = Date.parse(s.last_sync.replace(' ', 'T') + 'Z');
+    if (!isNaN(last)) {
+      const rem = Math.max(1, Math.round(
+        (last + s.poll_seconds * 1000 - Date.now()) / 1000));
+      pollTxt += ` · proxima en ${fmtPoll(rem)}`;
+    }
+  }
+  $('#pollinfo').textContent = pollTxt;
   let html = '';
   for (const r of s.repos) {
     html += `<div class="repocard">${mainRow(r)}`;
@@ -706,6 +741,7 @@ $('#rows').addEventListener('click', e => {
       break;
     }
     case 'stop':      post('/api/stop',   {full_name: fn}).then(load); break;
+    case 'update':    post('/api/update', {full_name: fn}).then(load); break;
     case 'abort':     post('/api/repo-abort', {full_name: fn}).then(load); break;
     case 'logs':
     case 'repolog':   logOpen[fn] = !logOpen[fn]; load(); break;
@@ -755,7 +791,8 @@ $('#q').addEventListener('input', e => {
   clearTimeout(qTimer);
   qTimer = setTimeout(() => {
     q = e.target.value;
-    view === 'github' ? renderGh() : load();
+    view === 'github' ? renderGh()
+    : view === 'updates' ? renderUpdates() : load();
   }, 250);
 });
 $('#sync').addEventListener('click', () => post('/api/sync').then(load));
@@ -785,6 +822,7 @@ async function loadSettingsForm() {
 }
 
 const VIEW_TITLE = {repos: 'REPOS-CLONADOS', github: 'GITHUB',
+                    updates: 'ACTUALIZACIONES',
                     settings: 'CONFIGURACION'};
 function showView(name) {
   view = name;
@@ -792,15 +830,19 @@ function showView(name) {
   $('#view-repos').hidden = name !== 'repos';
   $('#view-settings').hidden = name !== 'settings';
   $('#view-gh').hidden = name !== 'github';
+  $('#view-updates').hidden = name !== 'updates';
   $('#gear').textContent = name === 'settings' ? '←' : '⚙';
   if (name === 'settings') loadSettingsForm();
   if (name === 'github') loadGh();
+  if (name === 'updates') loadUpdates();
 }
 
 function route() {
   const p = location.pathname + location.hash;
   showView(/settings|configuracion/i.test(p) ? 'settings'
-        : /github/i.test(p) ? 'github' : 'repos');
+        : /github/i.test(p) ? 'github'
+        : /actualizaciones|updates|historial/i.test(p) ? 'updates'
+        : 'repos');
 }
 
 $('#home').addEventListener('click', () => {
@@ -809,6 +851,11 @@ $('#home').addEventListener('click', () => {
 $('#ghbtn').addEventListener('click', () => {
   history.pushState(null, '',
     view === 'github' ? '/repos-clonados' : '/github');
+  route();
+});
+$('#updbtn').addEventListener('click', () => {
+  history.pushState(null, '',
+    view === 'updates' ? '/repos-clonados' : '/actualizaciones');
   route();
 });
 $('#gear').addEventListener('click', () => {
@@ -950,6 +997,18 @@ const LANG_COLORS = { Python:'#3572A5', JavaScript:'#f1e05a',
   Shell:'#89e051', Kotlin:'#A97BFF', Dart:'#00B4AB', Ruby:'#701516',
   PHP:'#4F5D95', Swift:'#F05138', Vue:'#41b883' };
 
+const fmtPoll = (s) => !s ? '' : s < 60 ? `${s}s`
+  : s < 3600 ? `${Math.round(s / 60)} min`
+  : `${(s / 3600).toFixed(1)} h`;
+
+const fmtDT = (iso) => {   // ISO -> 'DD/MM/YYYY HH:MM' hora local
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso || '—');
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ` +
+         `${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
 const timeAgo = (iso) => {
   const ms = Date.now() - new Date(String(iso).replace(' ', 'T'));
   const m = ms / 60000;
@@ -1017,6 +1076,103 @@ $('#ghrows').addEventListener('click', async (e) => {
   }
 });
 $('#gh-reload').addEventListener('click', loadGh);
+
+// ---------- vista Actualizaciones (ultimo push + commit por repo) ----------
+let updRepos = [];
+const _commitCache = {};   // full_name -> {sha,msg,date,url} | {error}
+
+async function loadUpdates() {
+  const rows = $('#updrows');
+  if (!updRepos.length)
+    rows.innerHTML = '<div class="empty">cargando…</div>';
+  try {
+    const list = await (await fetch('/api/updates')).json();
+    if (list.error) {
+      rows.innerHTML = `<div class="empty">${esc(list.error)}</div>`;
+      return;
+    }
+    updRepos = list;
+    renderUpdates();
+  } catch (e) {
+    if (!updRepos.length)
+      rows.innerHTML = '<div class="empty">error de red</div>';
+  }
+}
+
+function _updLocalCell(r) {
+  if (!r.followed) return '<span class="dim">no seguido</span>';
+  if (r.clone_seen || r.image_seen)
+    return '<span class="st-ok">✓ al dia</span>';
+  return '<span class="st-pend">pendiente</span>';
+}
+
+function _updDlCell(d) {
+  if (!d) return '<span class="dim">—</span>';
+  const i2 = (d.ref || '').lastIndexOf('/');
+  const ref = i2 >= 0 ? esc(d.ref.slice(i2 + 1)) : esc(d.ref || '');
+  return `${dlStatus(d.status)} <span title="${esc(d.ref || '')}">` +
+    `${esc(d.kind)}</span> <b>${ref}</b><br>` +
+    `<span class="small">${esc(fmtDT(d.created_at))}</span>`;
+}
+
+function renderUpdates() {
+  const ql = q.toLowerCase();
+  const list = updRepos.filter((r) => !ql
+    || r.full_name.toLowerCase().includes(ql));
+  $('#updcnt').textContent = `${list.length} repos trackeados`;
+  $('#updrows').innerHTML = list.map((r) => `<div class="row upd-row">
+    <div><span class="nm">${esc(r.name)}</span>${r.followed
+        ? ' <span class="star" style="color:var(--star)">★</span>' : ''}<br>
+      ${r.html_url
+        ? `<a class="dim small" href="${esc(r.html_url)}" target="_blank"
+             rel="noopener">${esc(r.full_name)}</a>`
+        : `<span class="dim small">${esc(r.full_name)}</span>`}</div>
+    <div>${r.pushed_at
+        ? `<b>${esc(fmtDT(r.pushed_at))}</b><br>
+           <span class="dim small">${esc(timeAgo(r.pushed_at))}</span>`
+        : '<span class="dim">—</span>'}</div>
+    <div class="updcommit dim" data-fn="${esc(r.full_name)}">…</div>
+    <div class="center">${_updLocalCell(r)}</div>
+    <div class="dim">${_updDlCell(r.last_download)}</div>
+  </div>`).join('') || '<div class="empty">(sin repos)</div>';
+  updObserve();
+}
+
+function paintCommit(el, c) {
+  if (!c || c.error) { el.textContent = '—'; return; }
+  el.innerHTML =
+    `${c.url ? `<a href="${esc(c.url)}" target="_blank"
+        rel="noopener">${esc(c.sha)}</a>` : `<b>${esc(c.sha)}</b>`}
+     <span class="cmsg">${esc(c.msg)}</span><br>
+     <span class="small">${esc(fmtDT(c.date))} · ${esc(timeAgo(c.date))}</span>`;
+}
+
+// Lazy: pide el ultimo commit del repo cuando su fila entra en pantalla.
+const _cIO = new IntersectionObserver((ents) => {
+  for (const en of ents) {
+    if (!en.isIntersecting) continue;
+    const el = en.target;
+    _cIO.unobserve(el);
+    const fn = el.dataset.fn;
+    if (!fn) continue;
+    if (_commitCache[fn]) { paintCommit(el, _commitCache[fn]); continue; }
+    fetch(`/api/github/last-commit?full_name=${encodeURIComponent(fn)}`)
+      .then((r) => r.json())
+      .then((c) => { _commitCache[fn] = c; paintCommit(el, c); })
+      .catch(() => { el.textContent = '—'; });
+  }
+}, { rootMargin: '200px' });
+
+function updObserve() {
+  document.querySelectorAll('.updcommit[data-fn]')
+    .forEach((el) => _cIO.observe(el));
+}
+
+$('#upd-reload').addEventListener('click', () => {
+  for (const k of Object.keys(_commitCache)) delete _commitCache[k];
+  loadUpdates();
+});
+setInterval(() => { if (view === 'updates') loadUpdates(); }, 15000);
 
 window.addEventListener('popstate', route);
 route();

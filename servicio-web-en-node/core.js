@@ -537,6 +537,7 @@ export function buildSnapshot(q = '', localOnly = true) {
   }
   return { total: repos.length, total_all: allr.length, running: nrun,
            repos, last_sync: lastSync, downloads, os: config.OS_NAME,
+           poll_seconds: dbm.getSettings().poll_seconds,
            ts: Math.trunc(Date.now() / 1000) };
 }
 
@@ -891,6 +892,80 @@ export function stop(fullName) {
       _log(fullName, '[deployer] detenido');
     } finally {
       _unpend(fullName);
+    }
+  })();
+}
+
+export function forceUpdate(fullName) {
+  // Boton "forzar update": para lo que corra del repo, trae el codigo
+  // nuevo (git pull/clone) y relanza con rebuild (compose pull +
+  // up -d --build; si el repo no tiene compose -> play()).
+  if (PENDING[fullName] || _CLONING.has(fullName)) return;
+  _pend(fullName, 'actualizando…');
+  _log(fullName, `[deployer] force-update ${fullName}`);
+  let delegated = false;
+  (async () => {
+    const aborted = () => {
+      if (!_ABORT[fullName]) return false;
+      _fail(fullName, 'operacion cancelada por el usuario');
+      return true;
+    };
+    try {
+      const [repo, d] = _repoAndDir(fullName);
+      if (!repo) return;
+      _log(fullName, '[deployer] deteniendo lo que corre…');
+      await _killRun(repo, d, fullName);
+      if (aborted()) return;
+      _log(fullName, '[deployer] bajando cambios (git)…');
+      const { syncRepoClone } = await import('./service.js');
+      const { GitHubClient } = await import('./github.js');
+      const settings = dbm.getSettings();
+      dbm.clearCancelRequested(repo.id);
+      const client = new GitHubClient(settings.token);
+      await syncRepoClone(client, repo, settings, true);
+      if (aborted()) { await _killRun(repo, d, fullName); return; }
+      const cfile = ['compose.yaml', 'compose.yml',
+                     'docker-compose.yaml', 'docker-compose.yml']
+        .map((f) => path.join(d, f)).find((f) => fs.existsSync(f));
+      if (!cfile) {
+        // sin compose: relanzar con la logica normal (jar/npm/python)
+        delegated = true;
+        play(fullName);
+        return;
+      }
+      _precreateBindSources(cfile, d);
+      _ensureEnvFiles(cfile, d);
+      let lastErr = '';
+      for (const cmd of [['docker', 'compose'], ['docker-compose']]) {
+        _log(fullName, '[deployer] compose pull + up --build');
+        const rp = await runAsync(cmd[0],
+          [...cmd.slice(1), '-f', cfile, 'pull', '--ignore-pull-failures'],
+          { cwd: d, timeout: 600, tag: fullName });
+        if ((rp.stderr || '').toLowerCase()
+              .includes('not a docker command') || rp.code === -1) {
+          // binario ausente/plugin faltante: probar el otro candidato
+          lastErr = rp.stderr || rp.stdout || `${cmd[0]} fallo`;
+          continue;
+        }
+        const r = await runAsync(cmd[0],
+          [...cmd.slice(1), '-f', cfile, 'up', '-d', '--build'],
+          { cwd: d, timeout: 900, tag: fullName });
+        if (aborted()) { await _killRun(repo, d, fullName); return; }
+        if (r.code === 0) {
+          _log(fullName, '[deployer] update completo: contenedores arriba');
+          return;
+        }
+        _fail(fullName, r.stderr || r.stdout);
+        return;
+      }
+      _fail(fullName, lastErr || 'docker compose no disponible');
+    } catch (e) {
+      _log(fullName, `[deployer] excepcion: ${e && e.message || e}`);
+      _fail(fullName, `error interno: ${e && e.message || e}`);
+    } finally {
+      delete _ABORT[fullName];
+      // si delegamos a play(), su pend/iniciando queda — no pisarlo
+      if (!delegated) _unpend(fullName);
     }
   })();
 }

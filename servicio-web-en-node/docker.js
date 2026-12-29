@@ -158,7 +158,13 @@ export function relaunch(image, env) {
     }
   }
   for (const wd of projDirs) {
-    _run(['compose', '--project-directory', wd, 'up', '-d'], env);
+    // pull para servicios con imagen de registry; --build para los que
+    // buildean local (image: local/... + build:.) — sin --build el
+    // contenedor se recrea pero con la imagen vieja.
+    _run(['compose', '--project-directory', wd, 'pull',
+          '--ignore-pull-failures'], env);
+    _run(['compose', '--project-directory', wd, 'up', '-d',
+          '--build'], env);
   }
   for (const [n, info] of plain) {
     const args = _runArgsFromInspect(info, image);

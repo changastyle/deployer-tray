@@ -92,6 +92,7 @@ const POST_ROUTES = {
   '/api/clone': (b) => (core.requestClone(needFullName(b)), { ok: true }),
   '/api/cancel': (b) => (core.cancel(needFullName(b)), { ok: true }),
   '/api/play': (b) => (core.play(needFullName(b)), { ok: true }),
+  '/api/update': (b) => (core.forceUpdate(needFullName(b)), { ok: true }),
   '/api/stop': (b) => (core.stop(needFullName(b)), { ok: true }),
   '/api/repo-abort': (b) => (core.abortPlay(needFullName(b)),
                              { ok: true }),
@@ -132,7 +133,7 @@ const POST_ROUTES = {
 // Rutas de pagina que sirven la SPA (la vista la decide el JS por path)
 const SPA_PATHS = new Set([
   '/', '/index.html', '/repos', '/repos-clonados', '/settings',
-  '/configuracion', '/github',
+  '/configuracion', '/github', '/actualizaciones', '/updates',
 ]);
 
 function send(res, code, body = Buffer.alloc(0),
@@ -269,6 +270,49 @@ async function handle(req, res) {
       const name = u.searchParams.get('name') || '';
       const since = u.searchParams.get('since') || '';
       sendJson(res, { ok: true, ...await core.contLogs(name, since) });
+    } else if (u.pathname === '/api/updates') {
+      // Historial por repo: ultimo push en GitHub, flags de sync local
+      // y ultima descarga registrada. El ultimo commit lo pide la UI
+      // lazy por fila (/api/github/last-commit).
+      const dls = dbm.lastDownloads(300);
+      const lastDl = {};
+      for (const d of dls) {
+        if (!lastDl[d.repo_id]) {
+          lastDl[d.repo_id] = { kind: d.kind, ref: d.ref,
+                                status: d.status, created_at: d.created_at };
+        }
+      }
+      sendJson(res, dbm.listRepos(false, 100).map((r) => ({
+        full_name: r.full_name, name: r.name,
+        html_url: r.html_url, followed: !!r.followed,
+        pushed_at: r.pushed_at,
+        clone_seen: !!r.pushed_at && r.last_seen_clone === r.pushed_at,
+        image_seen: !!r.pushed_at && r.last_seen_pushed === r.pushed_at,
+        last_download: lastDl[r.id] || null,
+      })));
+    } else if (u.pathname === '/api/github/last-commit') {
+      // Ultimo commit de UN repo (para la vista Actualizaciones; la UI
+      // lo pide lazy por fila visible).
+      try {
+        const fn = u.searchParams.get('full_name') || '';
+        if (!/^[^/]+\/[^/]+$/.test(fn))
+          return sendJson(res, { error: 'full_name invalido' }, 400);
+        const s = core.getSettingsSafe();
+        const client = new GitHubClient(s.token);
+        const cs = await client._get(`/repos/${fn}/commits`,
+                                     { per_page: 1 }) || [];
+        const c = cs[0];
+        sendJson(res, c ? {
+          sha: (c.sha || '').slice(0, 7),
+          msg: ((c.commit && c.commit.message) || '')
+            .split('\n')[0].trim(),
+          date: (c.commit && c.commit.author
+                 && c.commit.author.date) || '',
+          url: c.html_url || '',
+        } : { error: 'sin commits' });
+      } catch (e) {
+        sendJson(res, { error: String(e.message || e) }, 500);
+      }
     } else if (u.pathname === '/api/github/activity') {
       // Eventos recientes de la cuenta (pushes, PRs, creates) para el
       // cuadro de actividad por dia/repo.

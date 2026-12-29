@@ -110,7 +110,10 @@ function pkgsForRepo(pkgs, repo) {
 export async function syncRepoClone(client, repo, settings, force = false) {
   // Si settings.download_full_repo (o force, pedido desde la UI) y hay
   // push nuevo: git clone/pull (o tarball si no hay git) en la carpeta.
-  if (!force && !settings.download_full_repo) return;
+  // Un clone .git ya presente en disco tambien se mantiene al dia aunque
+  // download_full_repo este off (el relanzado compose --build lo usa).
+  if (!force && !settings.download_full_repo
+      && !fs.existsSync(path.join(dbm.repoDir(repo), '.git'))) return;
   if (!force && repo.pushed_at === repo.last_seen_clone) return;
   const dest = dbm.repoDir(repo);
   const url = repo.html_url || `https://github.com/${repo.full_name}`;
